@@ -70,6 +70,11 @@ body:not(.is-login-view) #boardingDogDetail.boarding-workspace:not([hidden]) {
 #boardingDogDetail.boarding-workspace .workspace-stay .boarding-service-unit-row { border:0; border-bottom:1px solid var(--workspace-border); border-radius:0; background:transparent; padding:12px 0; }
 #boardingDogDetail.boarding-workspace .workspace-stay .boarding-service-unit-row strong { font-size:13px; }
 #boardingDogDetail.boarding-workspace .workspace-stay .boarding-service-unit-row span { font-size:12px; }
+:root[data-theme="light"] .boarding-service-unit-row .boarding-service-chip.is-service-complete {
+  background: #e2f7ea;
+  border-color: #a8e4c1;
+  color: #17663f;
+}
 .workspace-care-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:22px; }
 .workspace-care-grid section { padding:12px; border:1px solid var(--workspace-border); border-radius:5px; }
 .workspace-care-grid p { font-size:13px; margin:0; overflow-wrap:anywhere; white-space:pre-line; }
