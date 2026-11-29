@@ -133,9 +133,49 @@ function renderOwnedWorkspaceCareIntro() {
   if (focused) document.getElementById('ownedDogColumnManager').hidden = true;
 }
 
+function ownedWorkspaceAge(birth, today) {
+  if (birth > today) return 'Age unavailable';
+
+  const year = today.getUTCFullYear();
+  const month = today.getUTCMonth();
+  const lastDayOfMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const anniversaryDay = Math.min(birth.getUTCDate(), lastDayOfMonth);
+  const months = (year - birth.getUTCFullYear()) * 12 + month - birth.getUTCMonth()
+    - Number(today.getUTCDate() < anniversaryDay);
+  if (months === 0) {
+    const days = (today - birth) / 86400000;
+    return days === 0 ? 'Born today' : days + (days === 1 ? ' day old' : ' days old');
+  }
+
+  const years = Math.floor(months / 12);
+  const remainingMonths = months % 12;
+  const parts = [];
+  if (years) parts.push(years + (years === 1 ? ' year' : ' years'));
+  if (remainingMonths) parts.push(remainingMonths + (remainingMonths === 1 ? ' month' : ' months'));
+  return parts.join(', ') + ' old';
+}
+
+function ownedWorkspaceBirthDetails(dog) {
+  const date = String(dog.dateOfBirth || dog.birthday || '').trim().split('T')[0];
+  const birth = new Date(date + 'T00:00:00Z');
+  if (!Number.isFinite(birth.getTime()) || birth.toISOString().slice(0, 10) !== date) {
+    return 'DOB not recorded';
+  }
+
+  const today = new Date(todayDate() + 'T00:00:00Z');
+  return `DOB <time datetime="${date}">${escapeHtml(formatDateOnly(date))}</time> · ${ownedWorkspaceAge(birth, today)}`;
+}
+
+function ownedWorkspaceIdentity(dog, sexFallback = '') {
+  return `<div class="owned-roster-identity">${ownedWorkspacePhoto(dog)}<div>
+    <strong>${escapeHtml(ownedDogDisplayName(dog))}</strong><small>${escapeHtml(dog.sex || sexFallback)}</small>
+    <small class="owned-roster-birth-details">${ownedWorkspaceBirthDetails(dog)}</small>
+  </div></div>`;
+}
+
 function ownedWorkspaceCell(column, dog) {
   if (column.key === 'careFocus') return ownedWorkspaceCareFocus(dog);
-  if (column.key === 'callName') return `<div class="owned-roster-identity">${ownedWorkspacePhoto(dog)}<div><strong>${escapeHtml(ownedDogDisplayName(dog))}</strong><small>${escapeHtml(dog.sex || 'Sex not set')}</small></div></div>`;
+  if (column.key === 'callName') return ownedWorkspaceIdentity(dog, 'Sex not set');
   if (column.key === 'careStatus') return ownedDogCareTagsHtml(dog);
   if (column.key === 'nextCare') return escapeHtml(ownedWorkspaceNextCare(dog));
   return escapeHtml(column.value(dog) || '—');
@@ -144,7 +184,7 @@ function ownedWorkspaceCell(column, dog) {
 function ownedWorkspaceMobileCard(dog) {
   const focus = ownedWorkspaceCareFocus(dog);
   return `<article class="owned-modern-card" data-id="${escapeHtml(dog.id)}">
-    <div class="owned-roster-identity">${ownedWorkspacePhoto(dog)}<div><strong>${escapeHtml(ownedDogDisplayName(dog))}</strong><small>${escapeHtml(dog.sex || '')}</small></div></div>
+    ${ownedWorkspaceIdentity(dog)}
     ${focus || ownedDogCareTagsHtml(dog)}
     ${ownedWorkspaceCareFilter() !== 'Special Care' && ownedDogCareAlertNotes(dog) ? `<p class="owned-care-warning owned-care-note">${escapeHtml(ownedDogCareAlertNotes(dog))}</p>` : ''}
     ${focus ? '' : `<dl class="owned-card-facts"><div><dt>Next care</dt><dd>${escapeHtml(ownedWorkspaceNextCare(dog))}</dd></div><div><dt>Food</dt><dd>${escapeHtml(dog.foodAmount || 'Not specified')}</dd></div></dl>`}
