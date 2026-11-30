@@ -286,9 +286,36 @@ function ownedWorkspaceTimeline(dog, filter) {
   return logs.length ? logs.slice(0, ownedWorkspaceHistoryLimit).map(log => ownedDogActivityLogCardHtml(log, {removable:true})).join('') + (logs.length > ownedWorkspaceHistoryLimit ? '<button type="button" class="secondary-button" data-owned-workspace-action="more-history">Load more history</button>' : '') : '<p>No matching activity recorded yet.</p>';
 }
 
+function ownedWorkspaceHeatHistory(dog, logs) {
+  const profileDate = dog.lastHeat ? dateOnly(dog.lastHeat) : '';
+  const dates = new Set(logs.map(log => dateOnly(log.date)));
+  if (profileDate && !dates.has(profileDate)) {
+    logs = [...logs, {type:'Heat start', group:'Heat', date:profileDate, note:'Recorded in the dog’s profile.'}]
+      .sort((a,b) => String(b.date || b.loggedAt || '').localeCompare(String(a.date || a.loggedAt || '')));
+    dates.add(profileDate);
+  }
+
+  const precedingDates = new Map();
+  let previous = '';
+  for (const date of [...dates].filter(Boolean).sort()) {
+    if (previous) precedingDates.set(date, previous);
+    previous = date;
+  }
+
+  return logs.map(log => {
+    const date = dateOnly(log.date);
+    const prior = precedingDates.get(date);
+    if (!prior) return log;
+    const days = (Date.parse(date) - Date.parse(prior)) / 86400000;
+    const interval = `${days} ${days === 1 ? 'day' : 'days'} since previous heat (${formatDateOnly(prior)})`;
+    return {...log, note:[log.note, interval].filter(Boolean).join(' · ')};
+  });
+}
+
 function ownedWorkspaceHistory(dog, tab) {
   const groups = {Exercise:'Exercise',Training:'Training',Baths:'Bath', 'Heat Cycle':'Heat','Medical / Care Notes':'Medical/Care'};
-  const logs = ownedDogActivityLogs(dog).filter(log => !groups[tab] || log.group === groups[tab]);
+  const activity = ownedDogActivityLogs(dog).filter(log => !groups[tab] || log.group === groups[tab]);
+  const logs = tab === 'Heat Cycle' ? ownedWorkspaceHeatHistory(dog, activity) : activity;
   return `<section class="owned-workspace-history"><h3>Recent ${tab === 'Overview' ? 'activity' : 'history'}</h3>${logs.length ? logs.slice(0, ownedWorkspaceHistoryLimit).map(log => ownedDogActivityLogCardHtml(log)).join('') : '<p>No entries recorded yet.</p>'}${logs.length > ownedWorkspaceHistoryLimit ? '<button type="button" class="secondary-button" data-owned-workspace-action="more-history">Load more history</button>' : ''}</section>`;
 }
 
