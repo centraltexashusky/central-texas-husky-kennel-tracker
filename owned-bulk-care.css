@@ -1,5 +1,4 @@
 .owned-heartworm-form { --hw-border: #d9e4ed; --hw-muted: #526b82; color: #12314e; }
-.owned-heartworm-intro { margin-top: 0; line-height: 1.5; }
 .owned-heartworm-fields { display: grid; grid-template-columns: minmax(160px,1fr) 2fr; gap: 16px; }
 .owned-heartworm-form label { font-size: 14px; }
 .owned-heartworm-form input:not([type="checkbox"]) { width: 100%; min-width: 0; min-height: 46px; border-radius: 7px; font-size: 16px; }
@@ -10,12 +9,8 @@
 .owned-heartworm-form .owned-heartworm-row { display: flex; align-items: center; gap: 12px; padding: 13px 16px; margin: 0; border-bottom: 1px solid var(--hw-border); cursor: pointer; }
 .owned-heartworm-row:last-child { border-bottom: 0; }
 .owned-heartworm-row input[type="checkbox"] { width: 20px; height: 20px; flex: 0 0 20px; accent-color: #0869aa; }
-.owned-heartworm-row strong, .owned-heartworm-row small { display: block; }
-.owned-heartworm-row small { margin-top: 4px; color: var(--hw-muted); font-weight: 400; }
-.owned-heartworm-result { margin-left: auto; max-width: 40%; font-size: 12px; }
 .owned-heartworm-footer { display: flex; gap: 10px; flex-wrap: wrap; padding-top: 16px; border-top: 1px solid var(--hw-border); }
 .owned-heartworm-form [hidden] { display: none !important; }
-#ownedHeartwormStatus { font-weight: 600; line-height: 1.5; }
 :root[data-theme="dark"] .owned-heartworm-form { --hw-border: #395264; --hw-muted: #b2c5d4; color: #e4eff7; }
 @media (max-width: 600px) {
   .owned-heartworm-fields { grid-template-columns: minmax(0,1fr); }
@@ -25,3 +20,17 @@
   .owned-heartworm-form .owned-heartworm-row { padding: 12px; gap: 9px; }
   .owned-heartworm-list { max-height: 280px; }
 }
+
+.owned-vaccine-fieldset, .owned-vaccine-due { margin: 14px 0 0; padding: 10px 13px; border: 1px solid var(--hw-border); border-radius: 8px; }
+.owned-vaccine-fieldset legend { font-weight: 700; padding: 0 4px; }
+.owned-vaccine-fieldset p { margin: 0 0 8px; }
+.owned-vaccine-options { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.owned-heartworm-form .owned-vaccine-options label { display: inline-flex; align-items: center; gap: 7px; margin: 0; padding: 5px 0; cursor: pointer; }
+.owned-heartworm-form .owned-vaccine-options input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: #0869aa; }
+.owned-vaccine-due summary, .owned-vaccine-dog summary { cursor: pointer; }
+.owned-vaccine-due-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(145px,1fr)); gap: 10px; margin-top: 10px; }
+.owned-vaccine-dog { border-bottom: 1px solid var(--hw-border); }
+.owned-vaccine-dog:last-child { border-bottom: 0; }
+.owned-vaccine-dog details { padding: 0 13px 10px 47px; font-size: 13px; color: var(--hw-muted); }
+.owned-vaccine-dog details button { margin-top: 4px; }
+#ownedVaccineStatus { font-weight: 600; line-height: 1.5; }

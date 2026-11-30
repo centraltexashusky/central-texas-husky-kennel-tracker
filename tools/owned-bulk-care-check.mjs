@@ -1,28 +1,48 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
+
 const source = fs.readFileSync('js/owned-bulk-care.js', 'utf8');
+const dogs = [
+  {id:'a',type:'ownedDog',rabiesDate:'2026-10-18',nextRabiesDate:'2026-11-18',
+    heartwormDate:'2026-11-20',foodAmount:'1 cup',careNotesHistory:[{id:'old',date:'2026-11-01',type:'Medical/Care'}]},
+  {id:'b',type:'ownedDog',dhppDate:'2026-11-28',nextDhppDate:'2027-11-28',careNotesHistory:[]},
+];
+let sequence = 0;
 const context = vm.createContext({
-  document: {addEventListener() {}}, dateOnly: value => value || '', arrayValue: value => value || [],
-  uid: () => 'new-history-id', currentUser: {name: 'Test Staff'},
-  ownedDogMedicalHistoryEntryExists: (logs, field, type, date) => logs.some(log => log.date === date && (log.sourceField === field || log.type === type)),
+  document:{addEventListener(){}},
+  currentUser:{name:'Test Staff'}, uid:()=>'entry-'+(++sequence),
+  readRecords:()=>dogs, dateOnly:value=>value || '', arrayValue:value=>value || [],
+  ownedDogMedicalHistoryFields:[
+    {field:'rabiesDate',type:'Rabies Vaccination'},{field:'dhppDate',type:'DHPP Vaccination'},
+    {field:'heartwormDate',type:'Heartworm Medication'},
+  ],
+  ownedDogMedicalHistoryEntryExists:(logs,field,type,date)=>logs.some(log=>log.date===date&&(log.sourceField===field||log.type===type)),
 });
-vm.runInContext(source, context);
-const dog = {id:'dog-a',type:'ownedDog',heartwormDate:'2026-08-01',foodAmount:'1 cup',careNotesHistory:[{id:'existing',type:'Medical/Care',date:'2026-07-01'}]};
-const next = context.ownedHeartwormPayload(dog,'2026-09-01','Product note');
-assert.equal(next.heartwormDate,'2026-09-01');
-assert.equal(next.foodAmount,'1 cup');
-assert.equal(next.careNotesHistory.length,2);
-assert.equal(next.careNotesHistory[0].completedBy,'Test Staff');
-assert.equal(next.careNotesHistory[0].sourceField,'heartwormDate');
-assert(next.careNotesHistory[0].note.includes('Product note'));
-assert.equal(dog.careNotesHistory.length,1,'Does not mutate source before durable save');
-assert.equal(context.ownedHeartwormPayload(next,'2026-09-01',''),null,'Retry is idempotent');
-const older = context.ownedHeartwormPayload(next,'2026-08-15','');
-assert.equal(older.heartwormDate,'2026-09-01','Historical entry preserves newer latest date');
-assert.equal(context.ownedHeartwormPayload(older,'2026-08-15',''),null);
-assert.throws(()=>context.ownedHeartwormPayload({...dog,removed:true},'2026-09-01',''));
-assert.throws(()=>context.ownedHeartwormPayload({...dog,type:'boardingDog'},'2026-09-01',''));
-for(const token of ['retryIndividually: false','result.skippedRemote','!localTestMode && result.local','result.count !== batch.length','offset += 40','matches.slice(0, session.limit)','date > todayDate()','Date changed elsewhere','freshOwnedHeartwormDogs()']) assert(source.includes(token),token);
-assert(!source.includes('from("kennel_records")'),'Reuses existing database helpers');
-console.log('Bulk heartworm checks passed: resident-only records, preserved fields/history, attribution, idempotency, earlier dates, removal guards, fresh reads, bounded batches and honest save results.');
+vm.runInContext(source,context);
+const session = {selected:new Set(['a','b']), shared:new Set(['rabiesDate','heartwormDate']), overrides:new Map([['b',new Set(['dhppDate'])]])};
+const json = value => JSON.parse(JSON.stringify(value));
+const assignments = json(context.ownedBulkVaccineAssignments(session));
+assert.deepEqual(assignments,[['a',['rabiesDate','heartwormDate']],['b',['dhppDate']]]);
+const result = context.recordLocalOwnedVaccines(assignments,'2026-11-25',{dhppDate:'2027-11-25'},'Lot 12');
+const [first,second] = result.dogs;
+assert.equal(result.recorded,3);
+assert.equal(first.rabiesDate,'2026-11-25');
+assert.equal(first.nextRabiesDate,'');
+assert.equal(first.heartwormDate,'2026-11-25');
+assert.equal(first.foodAmount,'1 cup');
+assert.equal(first.careNotesHistory[0].completedBy,'Test Staff');
+assert.match(first.careNotesHistory[0].note,/Lot 12/);
+assert.equal(second.dhppDate,'2026-11-28');
+assert.equal(second.nextDhppDate,'2027-11-28');
+assert.equal(second.careNotesHistory.length,1);
+assert.equal(dogs[0].careNotesHistory.length,1);
+dogs.splice(0,dogs.length,...result.dogs);
+const retry = context.recordLocalOwnedVaccines(assignments,'2026-11-25',{},'');
+assert.equal(retry.recorded,0);
+assert.equal(retry.alreadyRecorded,3);
+assert.throws(()=>context.recordLocalOwnedVaccines([['boarding',['rabiesDate']]],'2026-11-25',{},''),/no longer available/);
+assert.equal(context.ownedBulkVaccineDate('2026-02-30'),false);
+assert.equal(context.ownedBulkVaccineDate('2026-11-25'),true);
+assert.match(source,/db\.rpc\('record_owned_vaccinations_bulk'/);
+console.log('Bulk vaccination checks passed: shared and per-dog selections, mixed vaccines and prevention, retained history, due dates, backdating, and retry deduplication.');
