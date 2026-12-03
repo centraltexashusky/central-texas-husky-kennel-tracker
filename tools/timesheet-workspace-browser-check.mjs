@@ -1,7 +1,7 @@
 // Start the local app on port 8765. All tests use localTest and block production data requests.
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 import assert from 'node:assert/strict';
-const browser=await chromium.launch({headless:true});
+const browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH});
 const page=await browser.newPage({viewport:{width:1536,height:1100}});
 const errors=[];page.on('pageerror',e=>errors.push(e.message));
 await page.route('**/*.supabase.co/**',r=>r.abort());
@@ -31,7 +31,27 @@ await page.locator('#timesheetStaffFilter').selectOption('casey@example.invalid'
 assert.equal(await page.locator('#timesheetRows tr').count(),3);
 assert.equal(await page.evaluate(()=>timesheetRecordsForRange().length),3);
 await page.locator('#timesheetStaffFilter').selectOption('');
+
+const editableRow=page.locator('#timesheetRows tr[data-edit-timesheet-id="qa-time-1"]');
+await editableRow.locator('td').nth(2).click();
+const editForm=page.locator('#timesheetEditForm');
+await editForm.waitFor();
+assert.equal(await editForm.locator('[name="manualTimeId"]').inputValue(),'qa-time-1');
+assert.equal(await editForm.locator('[name="manualHelperEmail"]').inputValue(),'casey@example.invalid');
+const clockOut=editForm.locator('[name="manualClockOut"]');
+assert.match(await clockOut.inputValue(),/T13:30$/);
+await clockOut.fill((await clockOut.inputValue()).replace('13:30','14:30'));
+await editForm.locator('button[type="submit"]').click();
+await page.waitForFunction(()=>readRecords('timesheet').find(r=>r.id==='qa-time-1')?.hours===5.5);
+assert.equal(await page.evaluate(()=>readRecords('timesheet').length),7,'Editing must not create a second entry.');
+assert.equal(await page.evaluate(()=>readRecords('timesheet').find(r=>r.id==='qa-time-0').hours),4.5);
+await editableRow.getByRole('button',{name:/Edit timesheet for Casey/}).focus();
+await page.keyboard.press('Enter');
+await editForm.waitFor();
+assert.equal(await editForm.locator('[name="manualTimeId"]').inputValue(),'qa-time-1');
+await page.locator('#closeDetailDialog').click();
 await page.locator('#openTimesheetEditButton').click();await page.locator('#timesheetEditForm').waitFor();
+assert.equal(await editForm.locator('[name="manualTimeId"]').inputValue(),'','Top button still starts a new entry.');
 await page.locator('#detailDialog').screenshot({path:'/tmp/timesheet-edit.png'});
 await page.locator('#closeDetailDialog').click();
 await tab('schedule');await page.locator('#timesheetPage').screenshot({path:'/tmp/timesheet-schedule.png'});
@@ -85,6 +105,11 @@ for(const name of ['schedule','timeOff','holidays','review','payroll']){
 }
 await page.setViewportSize({width:390,height:844});await tab('clock');await page.locator('#timesheetPage').screenshot({path:'/tmp/timesheet-mobile.png'});
 assert(await page.locator('#timesheetRows tr').first().isVisible());
+await editableRow.locator('td').nth(3).click();
+await editForm.waitFor();
+assert.equal(await editForm.locator('[name="manualTimeId"]').inputValue(),'qa-time-1','Mobile row opens the same entry.');
+await page.locator('#closeDetailDialog').click();
+
 assert.equal(await page.locator('#timesheetTabs').evaluate(e=>getComputedStyle(e).flexDirection),'row');
 assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
 await page.evaluate(()=>{currentUser.role='staff';currentUser.email='avery@example.invalid';currentUser.name='Avery';helperEmail.value=currentUser.email;helperName.value=currentUser.name;renderTimesheet();updateTimeDisplays()});
@@ -92,6 +117,8 @@ assert.equal(await page.locator('[data-timesheet-tab="payroll"]').isVisible(),fa
 assert.equal(await page.locator('#timesheetStaffFilter').isVisible(),false);
 assert.equal(await page.locator('#openTimesheetEditButton').isVisible(),false);
 assert.equal(await page.locator('#timesheetRows tr').count(),4);
+assert.equal(await page.locator('#timesheetRows [data-id="qa-time-1"]').count(),0,'Staff cannot open another employee’s entry.');
+
 await page.locator('#timesheetPage').screenshot({path:'/tmp/timesheet-staff-mobile.png'});
 await page.evaluate(()=>document.documentElement.dataset.theme='dark');
 await page.locator('#timesheetPage').screenshot({path:'/tmp/timesheet-dark.png'});
@@ -112,6 +139,8 @@ await page.reload();await page.waitForFunction(()=>typeof renderTimesheet==='fun
 assert.equal(await page.evaluate(()=>readRecords('timeOffRequest').find(r=>r.id==='qa-off').status),'Cancelled');
 assert(await page.evaluate(()=>readRecords('staffSchedule').some(r=>r.notes==='QA revised published shift')));
 assert(await page.evaluate(()=>readRecords('timesheet').find(r=>r.id==='qa-open').clockOutTime));
+assert.equal(await page.evaluate(()=>readRecords('timesheet').find(r=>r.id==='qa-time-1').hours),5.5,'The edit persists after reload.');
+
 await page.evaluate(()=>{document.getElementById('detailDialog').close();document.documentElement.dataset.theme='light';});
 await page.setViewportSize({width:1536,height:1100});
 await page.evaluate(()=>switchPage('dashboardPage'));
