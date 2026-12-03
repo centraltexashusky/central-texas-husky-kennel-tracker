@@ -108,6 +108,8 @@
 #timesheetPage .data-table th { background:var(--tw-soft)!important; color:var(--tw-muted); font-size:12px; text-transform:none; letter-spacing:0; white-space:nowrap; }
 #timesheetPage .data-table td span { display:block; color:var(--tw-muted); font-size:12px; }
 #timesheetPage #timesheetRows td:nth-child(5) { font-variant-numeric:tabular-nums; text-align:right; font-weight:700; }
+#timesheetPage #timesheetRows tr[data-edit-timesheet-id] { cursor:pointer; }
+#timesheetPage #timesheetRows tr[data-edit-timesheet-id]:is(:hover,:focus-within) > td { background:var(--tw-soft)!important; }
 #timesheetPage .timesheet-entry-open td:nth-child(4) { color:var(--tw-blue); font-weight:600; }
 #timesheetPage .helper-total-item { box-shadow:none; background:var(--tw-soft); border-color:var(--tw-line); border-radius:6px; }
 #timesheetPage #timesheetSchedulePanel .staff-schedule-toolbar { display:flex!important; flex-wrap:wrap; gap:8px; padding:0 0 14px; background:transparent; border:0; box-shadow:none; }
