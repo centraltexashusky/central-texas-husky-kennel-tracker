@@ -37,7 +37,8 @@ for (const source of [daily, legacy]) {
   if (!source.includes('if (filter === "Vaccine") return ownedDogNeedsVaccineReview(record, date)')) {
     failures.push("Our Dogs Vaccine filter does not use actionable vaccine review logic.");
   }
-  if (!source.includes("vaccineReview: allDogs.filter((dog) => ownedDogNeedsVaccineReview(dog)).length")) {
+  const roster = source === daily ? "activeDogs" : "allDogs";
+  if (!source.includes("vaccineReview: " + roster + ".filter((dog) => ownedDogNeedsVaccineReview(dog)).length")) {
     failures.push("Our Dogs Vaccine filter count is missing.");
   }
 }

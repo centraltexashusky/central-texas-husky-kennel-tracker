@@ -333,8 +333,9 @@ function dogShowStaffUsers() {
     .sort((a, b) => String(a.name || a.email || "").localeCompare(String(b.name || b.email || "")));
 }
 
-function dogShowOwnedDogs() {
-  return readRecords("ownedDog").filter((dog) => !dog.removed).sort((a, b) => dogShowDogName(a, "ownedDog").localeCompare(dogShowDogName(b, "ownedDog")));
+function dogShowOwnedDogs({ includeArchived = false } = {}) {
+  return readRecords("ownedDog").filter((dog) => !dog.removed && (includeArchived || !ownedDogIsArchived(dog)))
+    .sort((a, b) => dogShowDogName(a, "ownedDog").localeCompare(dogShowDogName(b, "ownedDog")));
 }
 
 function dogShowBoardingDogs() {
@@ -350,7 +351,7 @@ function dogShowDogName(record = {}, dogType = "") {
 }
 
 function dogShowSourceDog(entry = {}) {
-  const source = entry.dogType === "boardingDog" ? dogShowBoardingDogs() : dogShowOwnedDogs();
+  const source = entry.dogType === "boardingDog" ? dogShowBoardingDogs() : dogShowOwnedDogs({ includeArchived: true });
   return source.find((dog) => dog.id === entry.dogId || (dog.sourceRecordIds || []).includes(entry.dogId)) || {};
 }
 

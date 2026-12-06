@@ -245,7 +245,7 @@ function missedBoardingNotesBoardingRecords() {
 }
 
 function missedBoardingNotesOwnedRecords() {
-  return readRecords("ownedDog").filter((record) => record && !record.removed);
+  return activeOwnedDogRecords();
 }
 
 function missedBoardingNotesOwnedActivityLogs(record = {}) {
@@ -364,6 +364,7 @@ function missedBoardingNotesEntries() {
     arrayValue(record.structuredCareLogs || record.careLogs).forEach((log) => {
       if (!missedBoardingNotesCareLogMatches(log)) return;
       const dogId = String(log.dogId || "");
+      if (archivedOwnedDogNotificationSource("", "", log, true)) return;
       const dogNameKey = missedBoardingNotesDogKey(log.dogName || "");
       const matchedBoardingRecord = (dogId && dogIds.has(dogId) && records.find((item) => String(item.id || "") === dogId)) || dogByName.get(dogNameKey);
       const matchedOwnedRecord = (dogId && ownedDogIds.has(dogId) && ownedRecords.find((item) => String(item.id || "") === dogId)) || ownedDogByName.get(dogNameKey);
@@ -803,8 +804,23 @@ function currentUserNotificationKey() {
   return normalizeEmail(currentUser?.email || helperEmail?.value || currentUser?.name || helperName?.value || "unknown");
 }
 
+function archivedOwnedDogNotificationSource(sourceType, sourceId, source = {}, legacyCareLog = false) {
+  const dogId = sourceType === "ownedDog" ? sourceId
+    : (source.dogType === "ownedDog" || legacyCareLog && !source.dogType) ? source.dogId : "";
+  return Boolean(dogId && readRecords("ownedDog").some((dog) => dog.id === dogId && ownedDogIsArchived(dog)));
+}
+
+function notificationIsForArchivedDog(notification = {}) {
+  const { sourceType, sourceId } = notification;
+  if (sourceType === "ownedDog") return archivedOwnedDogNotificationSource(sourceType, sourceId);
+  const source = notificationSourceSnapshot(notification);
+  const careLog = sourceType === "careLog" || notification.eventName === "careLogAdminAlertCreated";
+  const careRecord = careLog && !source.dogId ? readRecords("careLog").find((log) => log.id === sourceId) : null;
+  return archivedOwnedDogNotificationSource(sourceType, sourceId, careRecord || source, careLog);
+}
+
 function notificationVisibleToCurrentUser(notification = {}) {
-  if (!currentUser) return false;
+  if (!currentUser || notificationIsForArchivedDog(notification)) return false;
   const deliveryStatus = String(notification.deliveryStatus || "").trim().toLowerCase();
   const staffDeliveryFailure = isStaffRole()
     && (["failed", "in-app only", "error"].includes(deliveryStatus) || deliveryStatus.includes("email failed"));
@@ -1736,7 +1752,7 @@ function scheduleRemoteNotificationRetentionCleanup() {
 }
 
 function notificationDeliveryCanRetry(notification = {}) {
-  if (!isStaffRole() || !notification?.id || !notification?.sourceId || !notification?.eventName) return false;
+  if (!isStaffRole() || !notification?.id || !notification?.sourceId || !notification?.eventName || notificationIsForArchivedDog(notification)) return false;
   const status = String(notification.deliveryStatus || "").trim().toLowerCase();
   const channels = arrayValue(notification.channels).map((channel) => String(channel || "").trim().toLowerCase());
   const emailExpected = channels.includes("email") || Boolean(notification.emailResult) || status.includes("email");

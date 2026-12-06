@@ -260,6 +260,14 @@ var boardingViewMode = "list";
 var showRemainingTasksOnly = true;
 var selectedDogPhotos = { owned: null, boarding: null, customer: null };
 var ownedDogCareFilter = "All";
+
+function ownedDogIsArchived(dog = {}) {
+  return Boolean(dog?.ownedArchive?.archivedAt);
+}
+
+function activeOwnedDogRecords() {
+  return readRecords("ownedDog").filter((dog) => !dog.removed && !ownedDogIsArchived(dog));
+}
 var pendingStructuredCareLogs = [];
 var mediaZoomLevel = 1;
 var activeServiceInfoIcon = null;
@@ -1744,8 +1752,8 @@ function remoteRecordLoadPlanForPage(pageId = "") {
       deferred: ["boardingDog", "careLog", "calendarNote"],
     },
     taskSchedulerPage: {
-      critical: ["scheduledCareTask", "service"],
-      deferred: ["ownedDog", "boardingDog", "customerDog", "dailyTask", "careLog"],
+      critical: ["scheduledCareTask", "service", "ownedDog"],
+      deferred: ["boardingDog", "customerDog", "dailyTask", "careLog"],
     },
     dogShowPage: {
       critical: ["showEvent", "showEntry"],
@@ -1764,7 +1772,7 @@ function remoteRecordLoadPlanForPage(pageId = "") {
     settingsUsersPage: { critical: ["settingsUser"], deferred: ["boardingAgreement", "boardingDog"] },
     settingsKennelLocationsPage: { critical: ["kennelLocation", "kennelBuilding"], deferred: [] },
     settingsHoursPage: { critical: ["operationHours", "operationDateOverride"], deferred: [] },
-    settingsAlertsPage: { critical: ["notificationPreference", "notificationLog"], deferred: [] },
+    settingsAlertsPage: { critical: ["notificationPreference", "notificationLog", "ownedDog"], deferred: [] },
     settingsAuditLogPage: { critical: ["auditLog"], deferred: [] },
     customerPage: {
       critical: ["customerDog", "boardingDog", "service"],
@@ -3686,7 +3694,7 @@ function setOwnedDogSubmitting(formEl, submitting, message = "") {
   formEl.setAttribute("aria-busy", submitting ? "true" : "false");
   setButtonLoading(saveButton, submitting, "Saving...");
   if (submitting || message) setOwnedDogSaveStatus(message, submitting ? "saving" : "");
-  ["deleteOwnedDogButton", "cancelOwnedDogEdit"].forEach((id) => {
+  ["deleteOwnedDogButton", "archiveOwnedDogButton", "cancelOwnedDogEdit"].forEach((id) => {
     const button = $("#" + id);
     if (button) button.disabled = submitting;
   });
@@ -10233,7 +10241,7 @@ function dogNeedsDhppVaccineReview(dog = {}) {
 }
 
 function dashboardMetrics() {
-  const ownedDogs = readRecords("ownedDog").filter((record) => !record.removed);
+  const ownedDogs = activeOwnedDogRecords();
   const allBoardingDogs = consolidatedBoardingDogRecords();
   const boardingDogs = allBoardingDogs.filter((record) => !["Cancelled", "Checked Out"].includes(boardingDisplayStatus(record)));
   const requests = readRecords("request").filter((record) => !record.removed);
@@ -10485,7 +10493,7 @@ function dashboardQuickCareFormHtml(dog, careType) {
 }
 
 function openDashboardQuickCare(dogId, careType) {
-  const dog = readRecords("ownedDog").find((record) => record.id === dogId && !record.removed);
+  const dog = activeOwnedDogRecords().find((record) => record.id === dogId);
   if (!dog) {
     showToast("This dog record is no longer available.");
     return;
@@ -10508,7 +10516,7 @@ async function submitDashboardQuickCare(formEl) {
     showToast("Sign in first.");
     return;
   }
-  const dog = readRecords("ownedDog").find((record) => record.id === formEl.dataset.dogId && !record.removed);
+  const dog = activeOwnedDogRecords().find((record) => record.id === formEl.dataset.dogId);
   const careType = formEl.dataset.careType || "";
   if (!dog || !careType) {
     showToast("This quick log cannot be saved because the dog or care type is missing.");
@@ -12189,6 +12197,7 @@ function renderAllRecords(options = {}) {
 
 
 async function notifyIfNeeded(record = {}, eventName = "") {
+  if (archivedOwnedDogNotificationSource(record.type, record.id, record, eventName === "careLogAdminAlertCreated")) return null;
   const config = notificationEventConfig(eventName, record);
   if (!config) return null;
   let notification = createNotificationRecord(record, eventName, config);
@@ -13499,6 +13508,18 @@ function initEvents() {
     }
     const action = event.target.closest("[data-action]");
     if (!action) return;
+    if (action.dataset.action === "confirm-owned-dog-archive") {
+      if (action.disabled) return;
+      const archived = action.dataset.archive === "true";
+      const saved = await runPopupOperation(action, archived ? "Archiving..." : "Restoring...",
+        () => setOwnedDogArchived(action.dataset.id, archived), "Archive change could not be saved");
+      if (saved) {
+        $("#detailDialog").close();
+        closeOwnedDogModal();
+        showToast(ownedDogDisplayName(saved) + (archived ? " moved to Archived." : " restored to active care."));
+      }
+      return;
+    }
     if (action.dataset.action === "open-boarding-requirement-override") {
       const record = boardingDogRecordForDisplay(action.dataset.id);
       const stay = record ? boardingStayByReference(record, boardingStayReferenceFromAction(action)) : null;
@@ -14500,11 +14521,10 @@ function initEvents() {
 	    const summary = $("#notificationPanelSummary");
 	    if (summary) summary.textContent = "Loading alerts...";
 	    try {
-	      // Alerts stay out of heavy page-load plans. Fetch their two small
-	      // record types only when a staff member opens the global panel.
+	      // Refresh dog status alongside alerts so archives from other sessions apply.
 	      if (remoteLoadPromise) await remoteLoadPromise.catch(() => {});
 	      await loadRemoteRecords({
-	        types: ["notificationLog", "notificationPreference"],
+	        types: ["notificationLog", "notificationPreference", "ownedDog"],
 	        pageId: activePageId(),
 	        fullRefresh: true,
 	        showLoader: false,
@@ -14650,6 +14670,7 @@ function initEvents() {
   $("#addOwnedDogButton").addEventListener("click", () => openOwnedDog());
   $("#closeOwnedDogDialogButton")?.addEventListener("click", closeOwnedDogModal);
   $("#cancelOwnedDogEdit").addEventListener("click", closeOwnedDogModal);
+  $("#archiveOwnedDogButton").addEventListener("click", () => openOwnedDogArchiveConfirm(activeOwnedDog()));
   $("#deleteOwnedDogButton").addEventListener("click", async () => {
     if (currentRole() !== "admin") {
       showToast("Admin access required to delete a dog profile.");
@@ -16356,7 +16377,7 @@ function scheduleNotificationBackgroundLoad(pageId = activePageId()) {
     notificationBackgroundLoadTimer = null;
     lastNotificationBackgroundLoadAt = Date.now();
     loadRemoteRecords({
-      types: ["notificationLog", "notificationPreference"],
+      types: ["notificationLog", "notificationPreference", "ownedDog"],
       render: false,
       showLoader: false,
       quiet: true,

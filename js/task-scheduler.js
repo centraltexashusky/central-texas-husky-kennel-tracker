@@ -85,8 +85,10 @@ var TASK_SCHEDULER_DEFAULT_COLORS = {
 };
 
 function scheduledCareTasks() {
+  const archivedDogIds = new Set(readRecords("ownedDog").filter(ownedDogIsArchived).map((dog) => dog.id));
   return readRecords("scheduledCareTask")
-    .filter((record) => !record.removed)
+    .filter((record) => !record.removed && (record.status === "Completed" || record.dogType !== "ownedDog" ||
+      !archivedDogIds.has(record.dogId || record.sourceDogId)))
     .sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")) || String(a.startTime || "").localeCompare(String(b.startTime || "")));
 }
 
@@ -377,7 +379,7 @@ async function retireDuplicateOwnedDogNextBathTasks(dog = {}, keepId = "") {
 }
 
 async function syncOwnedDogBathTask(dog = {}) {
-  if (!dog?.id) return false;
+  if (!dog?.id || ownedDogIsArchived(dog)) return false;
   const { clean, lastBath, intervalDays, nextBathDate } = ownedDogNextBathTaskSchedule(dog);
   let existingAutoTask = activeOwnedDogNextBathTask(clean);
   let sourceChangedForManualOverride = false;
@@ -435,7 +437,7 @@ async function syncOwnedDogBathTask(dog = {}) {
 async function syncOwnedDogBathTasks() {
   if (!scheduledCareTaskBackgroundSyncAllowed()) return false;
   let changed = false;
-  for (const dog of readRecords("ownedDog").filter((record) => !record.removed)) {
+  for (const dog of activeOwnedDogRecords()) {
     changed = await syncOwnedDogBathTask(dog) || changed;
   }
   return changed;
@@ -460,8 +462,7 @@ function scheduleOwnedDogBathTaskSync(renderAfterChange = true) {
 }
 
 function ownedDogBathTaskSyncSourceSignature() {
-  const dogs = readRecords("ownedDog")
-    .filter((record) => !record.removed)
+  const dogs = activeOwnedDogRecords()
     .map((dog) => {
       const schedule = ownedDogNextBathTaskSchedule(dog);
       return [
@@ -1461,8 +1462,7 @@ function taskSchedulerRangeLabel() {
 }
 
 function taskSchedulerOwnedDogOptions(selectedId = "") {
-  return readRecords("ownedDog")
-    .filter((dog) => !dog.removed)
+  return activeOwnedDogRecords()
     .sort((a, b) => ownedDogDisplayName(a).localeCompare(ownedDogDisplayName(b)))
     .map((dog) => '<option value="' + escapeHtml(dog.id) + '"' + (dog.id === selectedId ? " selected" : "") + ">" + escapeHtml(ownedDogDisplayName(dog)) + "</option>")
     .join("");
@@ -1614,7 +1614,7 @@ function scheduledCareTaskPayloadFromForm(formEl, existing = {}) {
   const dog = dogType === "boardingDog"
     ? boardingDogRecordForDisplay(dogId) || consolidatedBoardingDogRecords().find((item) => item.id === dogId || arrayValue(item.sourceRecordIds).includes(dogId))
     : dogType === "ownedDog"
-      ? readRecords("ownedDog").find((item) => item.id === dogId && !item.removed)
+      ? activeOwnedDogRecords().find((item) => item.id === dogId)
       : null;
 
   if (dogType !== "task" && !dog?.id) throw new Error("Choose a dog for this task.");

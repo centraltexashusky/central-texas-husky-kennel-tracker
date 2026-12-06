@@ -2442,6 +2442,22 @@ Deno.serve(async (req) => {
   if (!isStaff && !recordHasEmail(sourceRecord, user.email)) {
     return json({ error: "Not authorized for this notification source." }, 403, req);
   }
+  if (eventName === "careLogAdminAlertCreated" && sourceRow.type === "careLog") {
+    const care = sourceRow.payload as Record<string, unknown>;
+    const dogId = String(care.dogId || "");
+    if (dogId && (!care.dogType || care.dogType === "ownedDog")) {
+      const { data: dog, error: dogError } = await cuddleStayDb(adminClient)
+        .from("kennel_records")
+        .select("archived_at:payload->ownedArchive->>archivedAt")
+        .eq("id", dogId)
+        .eq("type", "ownedDog")
+        .maybeSingle();
+      if (dogError) return json({ error: "Could not verify the dog's archive status." }, 500, req);
+      if (dog?.archived_at) {
+        return json({ ok: true, emailResult: { skipped: true, reason: "Dog is archived." } }, 200, req);
+      }
+    }
+  }
   const staffOnlyCustomerEvents = new Set([
     "customerStayUpdateSent",
     "dogShowResultPublished",

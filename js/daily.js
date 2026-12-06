@@ -106,6 +106,8 @@ function ownedDogNeedsVaccineReview(record = {}, referenceDate = todayDate()) {
 }
 
 function ownedDogMatchesCareFilter(record = {}, filter = ownedDogCareFilter, date = todayDate()) {
+  if (filter === "Archived") return ownedDogIsArchived(record);
+  if (ownedDogIsArchived(record)) return false;
   const heat = ownedDogHeatStatus(record, date);
   if (filter === "Exercise Due") return ownedDogExerciseDue(record, date);
   if (filter === "Training Due") return ownedDogTrainingDue(record, date);
@@ -129,6 +131,51 @@ function ownedDogSpecialCareInfoHtml() {
 
 function openOwnedDogSpecialCareInfo() {
   showDetailDialog("Special Care Alerts", ownedDogSpecialCareInfoHtml());
+}
+
+function openOwnedDogArchiveConfirm(dog) {
+  if (currentRole() !== "admin" || !dog?.id || dog.removed) return;
+  const archive = !ownedDogIsArchived(dog);
+  const label = archive ? "Archive Dog" : "Restore Dog";
+  const name = escapeHtml(ownedDogDisplayName(dog));
+  const details = archive
+    ? name + " will move to Archived and stop appearing in care reminders and dog alerts. The profile, files, and history will still be available."
+    : name + " will return to the active roster and be included in care reminders and alerts.";
+  showDetailDialog(label, '<p>' + details + '</p><div class="button-row">' +
+    '<button type="button" data-action="confirm-owned-dog-archive" data-id="' + escapeHtml(dog.id) +
+    '" data-archive="' + String(archive) + '">' + label + '</button>' +
+    '<button type="button" class="secondary-button" data-action="close-dialog">Cancel</button></div>');
+}
+
+async function setOwnedDogArchived(dogId, archived) {
+  if (currentRole() !== "admin") throw new Error("Admin access is required.");
+  const dog = readRecords("ownedDog").find((record) => record.id === dogId && !record.removed);
+  if (!dog) throw new Error("This dog is no longer available.");
+  let saved;
+  if (localTestMode) {
+    const stamp = new Date().toISOString();
+    saved = { ...dog, ownedArchive: { archivedAt: archived ? stamp : "", changedAt: stamp }, updatedAt: stamp };
+  } else {
+    if (!supabaseClient) throw new Error("Connect and sign in before changing a dog's archive status.");
+    const { data, error } = await withRemoteRequestTimeout(cuddleStayRequest((db) => db.rpc("set_owned_dog_archived", {
+      p_dog_id: dogId,
+      p_archived: archived,
+    })), "Save archive status");
+    if (error) throw error;
+    if (data?.id !== dogId || ownedDogIsArchived(data) !== archived) throw new Error("The server did not confirm the archive change.");
+    saved = data;
+  }
+  mergeRecords("ownedDog", [saved]);
+  ownedDogVisibleLimit = OWNED_DOG_RENDER_PAGE_SIZE;
+  renderOwnedDogs();
+  renderSharedRecords();
+  if (!archived) scheduleOwnedDogBathTaskSync(true);
+  try {
+    await addAuditLog(archived ? "Archived dog" : "Restored dog", "ownedDog", { ...saved, dogName: ownedDogDisplayName(saved) });
+  } catch (error) {
+    console.warn("Dog archive audit entry could not sync.", error);
+  }
+  return saved;
 }
 
 function taskTemplateId(shift, text, index) {
@@ -290,8 +337,8 @@ function openDailyTaskEditPopup(shift = "", id = "") {
 }
 
 function ownedDogOptionsHtml(selectedId = "") {
-  const dogs = readRecords("ownedDog")
-    .filter((dog) => !dog.removed && (dog.callName || dog.showName))
+  const dogs = activeOwnedDogRecords()
+    .filter((dog) => dog.callName || dog.showName)
     .sort((a, b) => String(ownedDogDisplayName(a)).localeCompare(String(ownedDogDisplayName(b))));
   return [
     \`<option value="">Select Our Dog</option>\`,
@@ -517,7 +564,7 @@ function setOwnedFormLocked(locked) {
     if (field.type === "hidden") return;
     if (field.dataset?.ownedProfileTab) return;
     if (field.closest("#ownedDogFileList")) return;
-    if (["editOwnedDogButton", "cancelOwnedDogEdit", "deleteOwnedDogButton", "ownedDogDocumentFiles", "uploadOwnedDogFilesButton"].includes(field.id)) return;
+    if (["editOwnedDogButton", "cancelOwnedDogEdit", "archiveOwnedDogButton", "deleteOwnedDogButton", "ownedDogDocumentFiles", "uploadOwnedDogFilesButton"].includes(field.id)) return;
     field.disabled = locked;
   });
   $("#ownedDogPhotoPicker").disabled = false;
@@ -1019,6 +1066,8 @@ function renderOwnedDogs() {
   const addButton = $("#addOwnedDogButton");
   if (addButton) addButton.hidden = !isAdmin;
   const allDogs = readRecords("ownedDog").filter((record) => !record.removed);
+  const activeDogs = allDogs.filter((dog) => !ownedDogIsArchived(dog));
+  const isArchiveView = ownedDogCareFilter === "Archived";
   const records = sortRecordsForTable("ownedDog", allDogs.filter((record) => ownedDogMatchesCareFilter(record) && (!query || matches(record, query))));
   const visibleRecords = records.slice(0, Math.max(OWNED_DOG_RENDER_PAGE_SIZE, ownedDogVisibleLimit));
   const columns = ownedWorkspaceColumns(activeColumns("ownedDog"));
@@ -1031,19 +1080,20 @@ function renderOwnedDogs() {
   $("#ownedDogTableBody").innerHTML = "";
   $("#ownedDogMobileCards").innerHTML = "";
   const summary = {
-    total: allDogs.length,
-    exerciseDue: allDogs.filter((dog) => ownedDogExerciseDue(dog)).length,
-    trainingDue: allDogs.filter((dog) => ownedDogTrainingDue(dog)).length,
-    bathsDue: allDogs.filter((dog) => ownedDogBathDue(dog)).length,
-    females: allDogs.filter((dog) => dog.sex === "Female").length,
-    males: allDogs.filter((dog) => dog.sex === "Male").length,
-    femalesInHeat: allDogs.filter((dog) => ownedDogHeatStatus(dog).inHeat).length,
-    heatExpectedSoon: allDogs.filter((dog) => {
+    total: activeDogs.length,
+    archived: allDogs.length - activeDogs.length,
+    exerciseDue: activeDogs.filter((dog) => ownedDogExerciseDue(dog)).length,
+    trainingDue: activeDogs.filter((dog) => ownedDogTrainingDue(dog)).length,
+    bathsDue: activeDogs.filter((dog) => ownedDogBathDue(dog)).length,
+    females: activeDogs.filter((dog) => dog.sex === "Female").length,
+    males: activeDogs.filter((dog) => dog.sex === "Male").length,
+    femalesInHeat: activeDogs.filter((dog) => ownedDogHeatStatus(dog).inHeat).length,
+    heatExpectedSoon: activeDogs.filter((dog) => {
       const heat = ownedDogHeatStatus(dog);
       return heat.expectedSoon || heat.overdue;
     }).length,
-    vaccineReview: allDogs.filter((dog) => ownedDogNeedsVaccineReview(dog)).length,
-    specialCare: allDogs.filter((dog) => ownedDogHasCareNote(dog)).length,
+    vaccineReview: activeDogs.filter((dog) => ownedDogNeedsVaccineReview(dog)).length,
+    specialCare: activeDogs.filter((dog) => ownedDogHasCareNote(dog)).length,
   };
   if ($("#ownedDogSummary")) {
     $("#ownedDogSummary").innerHTML = "";
@@ -1054,22 +1104,22 @@ function renderOwnedDogs() {
   if (!mobileRoster && isSpecialCareView && typeof ownedWorkspaceCareFocus !== "function") {
     renderOwnedDogSpecialCareTable(visibleRecords);
   } else if (!mobileRoster) {
-    $("#ownedDogTableHead").innerHTML = \`<tr>\${columns.map((column) => column.key === "careFocus" || columns.some((item) => item.key === "careFocus") ? \`<th>\${escapeHtml(column.label)}</th>\` : \`<th data-sort-column="\${column.key}" data-table="ownedDog" data-column="\${column.key}" draggable="true" title="Drag to reorder. Double-click to sort.">\${escapeHtml(column.label)}</th>\`).join("")}<th>Actions</th></tr>\`;
+    $("#ownedDogTableHead").innerHTML = \`<tr>\${columns.map((column) => isArchiveView || columns.some((item) => item.key === "careFocus") ? \`<th>\${escapeHtml(column.label)}</th>\` : \`<th data-sort-column="\${column.key}" data-table="ownedDog" data-column="\${column.key}" draggable="true" title="Drag to reorder. Double-click to sort.">\${escapeHtml(column.label)}</th>\`).join("")}<th>Actions</th></tr>\`;
     $("#ownedDogTableBody").innerHTML = visibleRecords.length
       ? visibleRecords
           .map((record) => {
             const heat = ownedDogHeatStatus(record);
             const hasRosterAlert = ownedDogHasRosterAlert(record);
-            const rowClass = [
+            const rowClass = isArchiveView ? "" : [
               ownedDogExerciseDue(record) || ownedDogTrainingDue(record) || ownedDogBathDue(record) || hasRosterAlert ? "has-care-due" : "",
               heat.inHeat ? "is-in-heat" : "",
             ].filter(Boolean).join(" ");
             return \`<tr data-id="\${record.id}" class="\${rowClass}">\${columns.map((column) => {
               return \`<td>\${ownedWorkspaceCell(column, record)}</td>\`;
-            }).join("")}<td><div class="record-actions table-actions"><button type="button" class="secondary-button" data-action="view-owned" data-id="\${escapeHtml(record.id)}">View</button><button type="button" class="secondary-button" data-action="log-owned-care" data-id="\${escapeHtml(record.id)}">Log Care</button></div></td></tr>\`;
+            }).join("")}<td><div class="record-actions table-actions"><button type="button" class="secondary-button" data-action="view-owned" data-id="\${escapeHtml(record.id)}">View</button>\${isArchiveView ? "" : \`<button type="button" class="secondary-button" data-action="log-owned-care" data-id="\${escapeHtml(record.id)}">Log Care</button>\`}</div></td></tr>\`;
           })
           .join("")
-      : \`<tr><td colspan="\${(columns.length || 1) + 1}">No matching dogs. Use Add New Dog.</td></tr>\`;
+      : \`<tr><td colspan="\${(columns.length || 1) + 1}">\${isArchiveView ? "No archived dogs match this view." : "No matching dogs. Use Add New Dog."}</td></tr>\`;
   }
   if (mobileRoster) renderOwnedDogMobileCards(visibleRecords);
   else hydrateProfilePhotoElements($("#ownedDogTableBody"));
@@ -1086,8 +1136,9 @@ function renderOwnedDogFilterCounts(summary = {}) {
     Females: summary.females || 0,
     Males: summary.males || 0,
     Vaccine: summary.vaccineReview || 0,
-    "Heat Watch": readRecords("ownedDog").filter((dog) => !dog.removed && ownedDogMatchesCareFilter(dog, "Heat Watch")).length,
+    "Heat Watch": activeOwnedDogRecords().filter((dog) => ownedDogMatchesCareFilter(dog, "Heat Watch")).length,
     "Special Care": summary.specialCare || 0,
+    Archived: summary.archived || 0,
   };
   $$("#ownedDogCareFilters [data-filter]").forEach((button) => {
     const base = button.dataset.baseLabel || button.dataset.filter || button.textContent.trim();
@@ -1141,7 +1192,7 @@ function openOwnedDog(record = {}) {
   if ($("#ourDogForm").elements.medicalCareNotes) $("#ourDogForm").elements.medicalCareNotes.value = ownedDogCareAlertNotes(normalized);
   $("#ourDogForm").elements.id.value = record.id || "";
   setDogPhoto("owned", normalized);
-  setOwnedCareEntryVisibility(Boolean(record.id));
+  setOwnedCareEntryVisibility(Boolean(record.id) && !ownedDogIsArchived(record));
   $("#ownedActivityHistory").innerHTML = "";
   $("#ownedDogFileList").innerHTML = "";
   updateOwnedDogConditionalFields();
@@ -1336,6 +1387,7 @@ function ownedDogOverviewPopupHtml(record = {}) {
 
 function openOwnedDogOverviewPopup(record = {}) {
   if (!record?.id) return;
+  if (ownedDogIsArchived(record)) return openOwnedWorkspace(record);
   showDetailDialog(\`\${ownedDogDisplayName(record)} Profile\`, ownedDogOverviewPopupHtml(record), null, {
     headerAction: {
       label: "Edit Full Dog Record",
@@ -1359,6 +1411,7 @@ function renderOwnedActivity(record = activeOwnedDog()) {
 async function addOwnedLog(type, minutes, note = "", dogId = "") {
   const active = dogId ? readRecords("ownedDog").find((record) => record.id === dogId && !record.removed) : activeOwnedDog();
   if (!active) return showToast("Save the dog first.");
+  if (ownedDogIsArchived(active)) return showToast("Restore this dog to log new care.");
   try {
     const careType = type === "Medical/Care" ? "Medical/Behavior Note" : type;
     if (careTypeIsExercise(careType) && Number(minutes || 0) <= 0) return showToast("Enter exercise minutes before saving.");
