@@ -14802,6 +14802,7 @@ function initEvents() {
       setOwnedDogSubmitting(formEl, true, "Saving dog...");
       const existing = activeOwnedDog() || {};
       const formData = formPayload(formEl);
+      delete formData.weightLbs;
       if (!validateForm(formEl)) {
         setOwnedDogSaveStatus("Fix the highlighted fields before saving.", "error");
         return;
