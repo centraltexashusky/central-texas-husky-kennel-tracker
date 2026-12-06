@@ -730,6 +730,25 @@ function nonNegativeNumberFrom(value, fallback) {
   return Number.isFinite(number) && number >= 0 ? number : fallback;
 }
 
+function ownedDogHeatCycleEstimate(record = {}, referenceDate = todayDate()) {
+  const dates = [record.lastHeat, ...arrayValue(record.heatHistory).map((entry) => entry?.date)];
+  const starts = record.sex === "Female" ? [...new Set(dates.map((date) => String(date || "").slice(0, 10)).filter((date) => {
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || date > referenceDate || date.startsWith("0000")) return false;
+    const parsed = new Date(date);
+    return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
+  }))].sort() : [];
+  const lastHeat = starts.at(-1) || "";
+  const intervals = Math.max(0, starts.length - 1);
+  const averageDays = intervals ? (Date.parse(lastHeat) - Date.parse(starts[0])) / 86400000 / intervals : null;
+  const cycleLengthDays = averageDays === null ? "" : Math.round(averageDays);
+  return { starts, lastHeat, intervals, averageDays, cycleLengthDays, nextHeat: cycleLengthDays ? addDays(lastHeat, cycleLengthDays) : "" };
+}
+
+function ownedHeatCycleAverageLabel(heat) {
+  if (heat.averageDays === null) return "Needs two recorded heat starts";
+  return Number(heat.averageDays.toFixed(1)) + " days across " + heat.intervals + (heat.intervals === 1 ? " interval" : " intervals");
+}
+
 function normalizeOwnedDogCare(record = {}) {
   const copy = {
     ...record,
@@ -743,7 +762,6 @@ function normalizeOwnedDogCare(record = {}) {
   copy.exerciseFrequencyDays = nonNegativeNumberFrom(copy.exerciseFrequencyDays, careDefaults.exerciseFrequencyDays);
   copy.trainingFrequencyDays = nonNegativeNumberFrom(copy.trainingFrequencyDays, careDefaults.trainingFrequencyDays);
   copy.bathIntervalDays = nonNegativeNumberFrom(copy.bathIntervalDays, careDefaults.bathIntervalDays);
-  copy.heatCycleLengthDays = numberFrom(copy.heatCycleLengthDays, careDefaults.heatCycleLengthDays);
   copy.rabiesDate = dateOnly(copy.rabiesDate);
   copy.dhppDate = dateOnly(copy.dhppDate);
   copy.bordetellaDate = dateOnly(copy.bordetellaDate);
@@ -756,8 +774,10 @@ function normalizeOwnedDogCare(record = {}) {
   copy.lastTrainingDate = dateOnly(copy.lastTrainingDate) || latestLogDate(copy.trainingLogs);
   copy.lastBath = dateOnly(copy.lastBath) || latestLogDate(copy.bathHistory);
   copy.nextBath = dateOnly(copy.nextBath) || nextBathFromFrequency(copy.lastBath, copy.bathIntervalDays);
-  copy.lastHeat = copy.sex === "Female" ? dateOnly(copy.lastHeat) || latestLogDate(copy.heatHistory) : "";
-  copy.nextHeat = copy.sex === "Female" ? dateOnly(copy.nextHeat) || (copy.lastHeat ? addDays(copy.lastHeat, copy.heatCycleLengthDays) : "") : "";
+  const heat = ownedDogHeatCycleEstimate(copy);
+  copy.lastHeat = heat.lastHeat;
+  copy.heatCycleLengthDays = heat.cycleLengthDays;
+  copy.nextHeat = heat.nextHeat;
   return copy;
 }
 
@@ -7715,8 +7735,10 @@ function removeGeneratedDogCare(dog, dailyTaskId) {
   }
   if (clean.heatUpdatedFromDailyTaskId === dailyTaskId) {
     clean.lastHeat = latestLogDate(clean.heatHistory);
-    clean.nextHeat = clean.lastHeat ? addDays(clean.lastHeat, clean.heatCycleLengthDays || careDefaults.heatCycleLengthDays) : "";
   }
+  const heat = ownedDogHeatCycleEstimate(clean);
+  clean.nextHeat = heat.nextHeat;
+  clean.heatCycleLengthDays = heat.cycleLengthDays;
   return clean;
 }
 
@@ -10091,7 +10113,9 @@ function applyOwnedCareLog(record = {}, type, minutes, note = "") {
     dog.heatHistory = dog.heatHistory || [];
     dog.heatHistory.unshift(log);
     dog.lastHeat = log.date;
-    dog.nextHeat = addDays(log.date, dog.heatCycleLengthDays || careDefaults.heatCycleLengthDays);
+    const heat = ownedDogHeatCycleEstimate(dog);
+    dog.nextHeat = heat.nextHeat;
+    dog.heatCycleLengthDays = heat.cycleLengthDays;
   } else if (type === "Medical/Care") {
     dog.careNotesHistory = dog.careNotesHistory || [];
     dog.careNotesHistory.unshift(log);
@@ -14596,8 +14620,7 @@ function initEvents() {
 
   $("#ownedLastBath").addEventListener("change", () => ($("#ownedNextBath").value = nextBathFromFrequency($("#ownedLastBath").value, numberFrom($("#ourDogForm").elements.bathIntervalDays?.value, careDefaults.bathIntervalDays))));
   $("#ourDogForm").elements.bathIntervalDays.addEventListener("change", () => ($("#ownedNextBath").value = nextBathFromFrequency($("#ownedLastBath").value, numberFrom($("#ourDogForm").elements.bathIntervalDays?.value, careDefaults.bathIntervalDays))));
-  $("#ownedLastHeat").addEventListener("change", () => ($("#ownedNextHeat").value = addDays($("#ownedLastHeat").value, numberFrom($("#ourDogForm").elements.heatCycleLengthDays?.value, careDefaults.heatCycleLengthDays))));
-  $("#ourDogForm").elements.heatCycleLengthDays.addEventListener("change", () => ($("#ownedNextHeat").value = addDays($("#ownedLastHeat").value, numberFrom($("#ourDogForm").elements.heatCycleLengthDays?.value, careDefaults.heatCycleLengthDays))));
+  $("#ownedLastHeat").addEventListener("change", updateOwnedDogHeatEstimateFields);
   $("#ownedDogSex").addEventListener("change", (...args) => syncOwnedDogTabAvailability(...args));
   ["ownedNextRabiesDate", "ownedNextDhppDate", "ownedNextBordetellaDate"].forEach((id) => document.getElementById(id)?.addEventListener("change", updateOwnedHealthDueWarnings));
   $("#ownedDogSearch").addEventListener("input", () => {
@@ -14789,7 +14812,7 @@ function initEvents() {
       const isFemale = formData.sex === "Female";
       const normalizedExisting = normalizeOwnedDogCare(existing);
       const bathIntervalDays = nonNegativeNumberFrom(formData.bathIntervalDays, nonNegativeNumberFrom(normalizedExisting.bathIntervalDays, careDefaults.bathIntervalDays));
-      const heatCycleLengthDays = numberFrom(formData.heatCycleLengthDays, normalizedExisting.heatCycleLengthDays || careDefaults.heatCycleLengthDays);
+      const heat = ownedDogHeatCycleEstimate({ ...normalizedExisting, sex: formData.sex, lastHeat: formData.lastHeat });
       const profileHealthLogs = ownedDogMedicalHistoryEntriesFromProfileSave(normalizedExisting, formData);
       const payload = {
         ...existing,
@@ -14807,10 +14830,10 @@ function initEvents() {
         exerciseFrequencyDays: nonNegativeNumberFrom(formData.exerciseFrequencyDays, nonNegativeNumberFrom(normalizedExisting.exerciseFrequencyDays, careDefaults.exerciseFrequencyDays)),
         trainingFrequencyDays: nonNegativeNumberFrom(formData.trainingFrequencyDays, nonNegativeNumberFrom(normalizedExisting.trainingFrequencyDays, careDefaults.trainingFrequencyDays)),
         bathIntervalDays,
-        heatCycleLengthDays,
+        heatCycleLengthDays: heat.cycleLengthDays,
         nextBath: formData.nextBath || nextBathFromFrequency(formData.lastBath, bathIntervalDays),
         lastHeat: isFemale ? formData.lastHeat : "",
-        nextHeat: isFemale ? formData.nextHeat || (formData.lastHeat ? addDays(formData.lastHeat, heatCycleLengthDays) : "") : "",
+        nextHeat: heat.nextHeat,
         heatCycle: isFemale ? formData.heatCycle || "" : "",
         heatCycleStatus: isFemale ? formData.heatCycleStatus || "" : "",
         heatCycleNotes: isFemale ? formData.heatCycleNotes || "" : "",
@@ -14839,7 +14862,7 @@ function initEvents() {
         }
       }
       formFieldByName(formEl, "id").value = record.id;
-      setOwnedCareEntryVisibility(true);
+      setOwnedCareEntryVisibility(!ownedDogIsArchived(record));
       setDogPhoto("owned", record);
       renderOwnedActivity(record);
       renderOwnedDogFiles(record);

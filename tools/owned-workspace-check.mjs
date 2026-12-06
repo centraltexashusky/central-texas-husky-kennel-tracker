@@ -9,8 +9,13 @@ const index=fs.readFileSync('index.html','utf8');
 const css=fs.readFileSync('owned-workspace.css','utf8');
 new vm.Script(workspace);
 const context=vm.createContext({document:{addEventListener(){}},matchMedia:()=>({addEventListener(){}}),escapeHtml:s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),ownedDogDisplayName:d=>d.callName,profilePhotoDirectSource:()=>'',profilePhotoAccessAttrs:()=>'',avatarText:()=> 'Q',ownedDogCareTagsHtml:()=>'<span>Training due</span>',ownedDogCareAlertNotes:d=>d.medicalCareNotes||'',ownedDogActivityLogs:d=>d.logs||[],ownedDogActivityLogCardHtml:log=>'<article>'+log.id+'</article>'});
-context.formatDateOnly = value => value.slice(0,10);
+context.formatDateOnly = value => String(value || '').slice(0,10);
+context.todayDate = () => '2026-12-05';
+context.arrayValue = value => Array.isArray(value) ? value : [];
+context.addDays = (date,days) => new Date(Date.parse(date)+days*86400000).toISOString().slice(0,10);
 vm.runInContext(shared.match(/function ownedDogIsArchived\([\s\S]*?\n\}/)[0],context);
+vm.runInContext(shared.match(/function ownedDogHeatCycleEstimate\([\s\S]*?\n\}/)[0],context);
+vm.runInContext(shared.match(/function ownedHeatCycleAverageLabel\([\s\S]*?\n\}/)[0],context);
 vm.runInContext(workspace,context);
 const dog={id:'qa',callName:'<script>bad</script>',foodAmount:'1 cup',sex:'Female',medicalCareNotes:'<img onerror="bad">',nextBath:'2026-10-01'};
 const html=context.ownedWorkspaceMobileCard(dog);
@@ -29,6 +34,14 @@ assert.match(context.ownedWorkspaceTimeline(archivedDog,'All'),/saved-training/)
 const timeline=context.ownedWorkspaceTimeline({logs:Array.from({length:500},(_,i)=>({id:i,type:'Treadmill',group:'Exercise'}))},'All');
 assert.equal((timeline.match(/<article>/g)||[]).length,30);
 assert(timeline.includes('Load more history'));
+context.ownedWorkspaceMedicalQuery = 'past yuko';
+const medical = context.ownedWorkspaceReadHtml({...dog,logs:[
+  ...Array.from({length:35},(_,i)=>({id:'new-'+i,type:'Medical/Care',group:'Medical/Care',note:'Recent appointment'})),
+  {id:'old-medical',type:'Medical/Care',group:'Medical/Care',note:'Past appointment',completedBy:'Yuko'},
+  {id:'exercise-entry',type:'Training',group:'Training',note:'Past training',completedBy:'Yuko'},
+]},'Medical / Care Notes');
+assert(medical.includes('Search medical history') && medical.includes('1 matching entry'));
+assert(medical.includes('old-medical') && !medical.includes('exercise-entry') && !medical.includes('new-0'));
 assert(!/\b(fetch|sendPayload|upsertRecord|writeRecords)\(/.test(workspace),'No alternate persistence path');
 for(const token of ['if (mobileRoster) renderOwnedDogMobileCards(visibleRecords)','else if (!mobileRoster)','ownedDogMatchesCareFilter(record) && (!query || matches(record, query))','setupOwnedWorkspace(normalized)','ownedWorkspaceTimeline(record || {}, filter)']) assert(daily.includes(token),token);
 assert(workspace.includes('setFormValues(document.getElementById(\'ourDogForm\'), dog)'),'Editing starts from current saved care data');

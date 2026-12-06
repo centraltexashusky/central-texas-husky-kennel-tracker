@@ -14,7 +14,7 @@ const c={document:{addEventListener(){}},matchMedia:()=>({addEventListener(){}})
   ownedLoggedVaccinationConfig:[{field:'rabiesDate',label:'Rabies'},{field:'dhppDate',label:'DHPP'},{field:'bordetellaDate',label:'Bordetella'}],
   ownedHealthDueConfig:[{field:'nextRabiesDate'},{field:'nextDhppDate'},{field:'nextBordetellaDate'}],ownedDogCareFilter:'All'};
 vm.createContext(c);
-for(const [source,names] of [[shared,['normalizeOwnedDogCare']],[daily,['ownedDogHeatStatus']]])for(const n of names)vm.runInContext(fn(source,n),c);
+for(const [source,names] of [[shared,['ownedDogHeatCycleEstimate','ownedHeatCycleAverageLabel','normalizeOwnedDogCare']],[daily,['ownedDogHeatStatus']]])for(const n of names)vm.runInContext(fn(source,n),c);
 vm.runInContext(fs.readFileSync('js/owned-workspace.js','utf8'),c);
 const dog={sex:'Female',lastHeat:'2026-09-10',heatCycleStatus:'In heat',nextHeat:'2027-03-12',heatCycleNotes:'<script>bad</script>',
   rabiesDate:'2025-09-01',nextRabiesDate:'2026-09-01',dhppDate:'2025-10-01',nextDhppDate:'2026-10-01',
@@ -32,6 +32,15 @@ c.ownedDogCareFilter='Heat Watch';html=c.ownedWorkspaceCareFocus(dog);
 assert(html.includes('4 days since start (day 5)'));assert(html.includes('Recorded as in heat'));assert(!html.includes('<script>'));
 assert(c.ownedWorkspaceCareFocus({sex:'Female'}).includes('Start date needed'));
 assert(c.ownedWorkspaceCareFocus({...dog,heatCycleStatus:''}).includes('confirm current status'));
+const cycles = {...dog,lastHeat:'2026-12-02',nextHeat:'2027-06-03',heatCycleLengthDays:183,
+  heatHistory:['2026-07-11','2026-12-02','2026-02-18','2026-07-11','2026-02-30','2027-01-01'].map(date=>({date}))};
+const estimate = c.ownedDogHeatCycleEstimate(cycles,'2026-12-05');
+assert.equal(estimate.intervals,2);
+assert.equal(estimate.averageDays,143.5);
+assert.equal(estimate.cycleLengthDays,144);
+assert.equal(estimate.nextHeat,'2027-04-25');
+assert.equal(c.ownedDogHeatCycleEstimate({...dog,heatHistory:[]}).nextHeat,'');
+assert.equal(c.ownedDogHeatCycleEstimate({...cycles,sex:'Male'},'2026-12-05').averageDays,null);
 c.ownedDogCareFilter='Exercise Due';html=c.ownedWorkspaceCareFocus(dog);
 for(const text of ['Yard run','Treadmill','15 minutes','Calm pace','Check paws'])assert(html.includes(text),text);
 assert(!html.includes('Older'));assert(!html.includes('Recall improving'));

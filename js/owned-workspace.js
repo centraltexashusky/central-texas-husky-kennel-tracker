@@ -1,6 +1,7 @@
 /* Our Dogs presentation only. All writes use the existing profile and care forms. */
 var ownedWorkspaceMode = 'edit';
 var ownedWorkspaceHistoryLimit = 30;
+var ownedWorkspaceMedicalQuery = '';
 
 function ownedWorkspaceIcon(name) {
   const paths = {
@@ -208,6 +209,7 @@ function setupOwnedWorkspace(record) {
   modal.setAttribute('aria-labelledby', 'ownedDogPhotoName');
   ownedWorkspaceMode = 'edit';
   ownedWorkspaceHistoryLimit = 30;
+  ownedWorkspaceMedicalQuery = '';
   if (!document.getElementById('ownedWorkspaceReadPanel')) {
     const panel = document.createElement('section');
     panel.id = 'ownedWorkspaceReadPanel';
@@ -251,8 +253,18 @@ function setupOwnedWorkspace(record) {
       else if (action === 'care') openOwnedWorkspaceCare(activeOwnedDog());
       else if (action === 'more-history') {
         ownedWorkspaceHistoryLimit += 30;
-        refreshOwnedWorkspace();
+        if (button.closest('[data-owned-medical-history-results]')) refreshOwnedMedicalHistory();
+        else refreshOwnedWorkspace();
       } else if (action === 'quick') openDashboardQuickCare(activeOwnedDog()?.id, button.dataset.careType);
+    });
+    modal.addEventListener('input', event => {
+      if (event.target.id !== 'ownedMedicalHistorySearch') return;
+      ownedWorkspaceMedicalQuery = event.target.value;
+      ownedWorkspaceHistoryLimit = 30;
+      refreshOwnedMedicalHistory();
+    });
+    modal.addEventListener('keydown', event => {
+      if (event.target.id === 'ownedMedicalHistorySearch' && event.key === 'Enter') event.preventDefault();
     });
     nav.addEventListener('keydown', event => {
       if (!['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
@@ -282,6 +294,7 @@ function editOwnedWorkspace() {
     const dog = normalizeOwnedDogCare(activeOwnedDog() || {});
     setFormValues(document.getElementById('ourDogForm'), dog);
     document.getElementById('ourDogForm').elements.medicalCareNotes.value = ownedDogCareAlertNotes(dog);
+    updateOwnedDogConditionalFields();
     syncOwnedDogTabAvailability(dog);
   }
   ownedWorkspaceMode = 'edit';
@@ -298,17 +311,17 @@ function ownedWorkspaceTimeline(dog, filter) {
 }
 
 function ownedWorkspaceHeatHistory(dog, logs) {
-  const profileDate = dog.lastHeat ? dateOnly(dog.lastHeat) : '';
+  const { starts } = ownedDogHeatCycleEstimate(dog);
+  const profileDate = String(dog.lastHeat || '').slice(0,10);
   const dates = new Set(logs.map(log => dateOnly(log.date)));
-  if (profileDate && !dates.has(profileDate)) {
+  if (starts.includes(profileDate) && !dates.has(profileDate)) {
     logs = [...logs, {type:'Heat start', group:'Heat', date:profileDate, note:'Recorded in the dog’s profile.'}]
       .sort((a,b) => String(b.date || b.loggedAt || '').localeCompare(String(a.date || a.loggedAt || '')));
-    dates.add(profileDate);
   }
 
   const precedingDates = new Map();
   let previous = '';
-  for (const date of [...dates].filter(Boolean).sort()) {
+  for (const date of starts) {
     if (previous) precedingDates.set(date, previous);
     previous = date;
   }
@@ -324,10 +337,44 @@ function ownedWorkspaceHeatHistory(dog, logs) {
 }
 
 function ownedWorkspaceHistory(dog, tab) {
-  const groups = {Exercise:'Exercise',Training:'Training',Baths:'Bath', 'Heat Cycle':'Heat','Medical / Care Notes':'Medical/Care'};
+  if (tab === 'Medical / Care Notes') return `<section class="owned-workspace-history">
+    <h3>Medical history</h3>
+    <label for="ownedMedicalHistorySearch">Search medical history</label>
+    <input id="ownedMedicalHistorySearch" type="search" value="${escapeHtml(ownedWorkspaceMedicalQuery)}" placeholder="Search notes, dates, or staff" />
+    <div data-owned-medical-history-results>${ownedWorkspaceMedicalResults(dog)}</div>
+  </section>`;
+  const groups = {Exercise:'Exercise',Training:'Training',Baths:'Bath', 'Heat Cycle':'Heat'};
   const activity = ownedDogActivityLogs(dog).filter(log => !groups[tab] || log.group === groups[tab]);
   const logs = tab === 'Heat Cycle' ? ownedWorkspaceHeatHistory(dog, activity) : activity;
-  return `<section class="owned-workspace-history"><h3>Recent ${tab === 'Overview' ? 'activity' : 'history'}</h3>${logs.length ? logs.slice(0, ownedWorkspaceHistoryLimit).map(log => ownedDogActivityLogCardHtml(log)).join('') : '<p>No entries recorded yet.</p>'}${logs.length > ownedWorkspaceHistoryLimit ? '<button type="button" class="secondary-button" data-owned-workspace-action="more-history">Load more history</button>' : ''}</section>`;
+  return `<section class="owned-workspace-history"><h3>Recent ${tab === 'Overview' ? 'activity' : 'history'}</h3>${ownedWorkspaceHistoryEntries(logs)}</section>`;
+}
+
+function ownedWorkspaceHistoryEntries(logs, emptyText = 'No entries recorded yet.') {
+  if (!logs.length) return '<p>' + emptyText + '</p>';
+  return logs.slice(0, ownedWorkspaceHistoryLimit).map(log => ownedDogActivityLogCardHtml(log)).join('') +
+    (logs.length > ownedWorkspaceHistoryLimit ? '<button type="button" class="secondary-button" data-owned-workspace-action="more-history">Load more history</button>' : '');
+}
+
+function ownedWorkspaceMedicalResults(dog) {
+  const terms = ownedWorkspaceMedicalQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const logs = ownedDogActivityLogs(dog).filter(log => {
+    if (log.group !== 'Medical/Care') return false;
+    if (!terms.length) return true;
+    const searchable = [log.type, log.note, log.completedBy, log.date, formatDateOnly(log.date),
+      ownedWorkspaceCareEntryMeta(log)].join(' ').toLowerCase();
+    return terms.every(term => searchable.includes(term));
+  });
+  return (terms.length ? `<p role="status">${logs.length} matching ${logs.length === 1 ? 'entry' : 'entries'}</p>` : '') +
+    ownedWorkspaceHistoryEntries(logs, terms.length ? 'No medical history matches this search.' : 'No entries recorded yet.');
+}
+
+function refreshOwnedMedicalHistory() {
+  const results = document.querySelector('[data-owned-medical-history-results]');
+  const dog = activeOwnedDog();
+  if (results && dog) {
+    results.innerHTML = ownedWorkspaceMedicalResults(dog);
+    hydrateProfilePhotoElements(results);
+  }
 }
 
 function ownedWorkspaceReadHtml(dog, tab) {
@@ -337,14 +384,20 @@ function ownedWorkspaceReadHtml(dog, tab) {
   let content = '';
   if (tab === 'Overview') {
     content = `${archived ? "" : ownedDogCareTagsHtml(dog)}${ownedDogCareAlertNotes(dog) ? `<p class="owned-care-warning owned-care-note">${escapeHtml(ownedDogCareAlertNotes(dog))}</p>` : ''}
-    ${facts([['Show name','showName'],['Sex','sex'],['Date of birth','dateOfBirth'],['Spayed / neutered','spayNeuterStatus']])}
+    ${facts([['Show name','showName'],['Sex','sex'],['Date of birth','dateOfBirth'],['Current weight (lbs)','weightLbs'],['Spayed / neutered','spayNeuterStatus']])}
     <h3>Feeding</h3><p>${escapeHtml(dog.foodAmount || 'No feeding instructions saved.')}</p>
     <h3>Vaccinations & preventive care</h3>${facts([['Rabies · last','rabiesDate'],['Rabies · next','nextRabiesDate'],['DHPP · last','dhppDate'],['DHPP · next','nextDhppDate'],['Bordetella · last','bordetellaDate'],['Bordetella · next','nextBordetellaDate'],['Heartworm · last','heartwormDate'],['Leptospirosis · last','leptospirosisDate']])}
     <details><summary>Identification & parentage</summary>${facts([['AKC registration','akcRegistrationNumber'],['Microchip','microchipNumber'],['Sire','sireName'],['Dam','damName']])}</details><h3>General notes</h3><p>${escapeHtml(dog.notes || 'No general notes.')}</p>`;
   } else if (tab === 'Exercise') content = facts([['Routine','exerciseRoutine'],['Frequency (days)','exerciseFrequencyDays'],['Last exercise','lastExerciseDate'],['Notes','exerciseNotes']]) + '<div class="owned-inline-actions">' + ['Treadmill','Scooter','Yard Run'].map(type => quick(type)).join('') + '</div>';
   else if (tab === 'Training') content = facts([['Routine','trainingRoutine'],['Frequency (days)','trainingFrequencyDays'],['Last training','lastTrainingDate'],['Next session','nextTrainingDate'],['Goals','trainingGoals'],['Session notes','trainingSessionNotes']]) + quick('Training', 'Add Training Entry');
   else if (tab === 'Baths') content = facts([['Last bath','lastBath'],['Next bath','nextBath'],['Interval (days)','bathIntervalDays'],['Routine','bathRoutine'],['Products','bathProducts'],['Coat notes','coatNotes']]) + quick('Bath', 'Log Bath');
-  else if (tab === 'Heat Cycle') content = '<p class="owned-care-warning">Next heat dates are estimates, not confirmed cycles.</p>' + facts([['Status','heatCycleStatus'],['Last heat','lastHeat'],['Estimated next heat','nextHeat'],['Cycle length (days)','heatCycleLengthDays'],['Summary','heatCycle'],['Notes','heatCycleNotes']]) + quick('Heat Note');
+  else if (tab === 'Heat Cycle') {
+    const heat = ownedDogHeatCycleEstimate(dog);
+    content = ownedWorkspaceCareFacts([
+      ['Status',dog.heatCycleStatus],['Last heat',heat.lastHeat],['Estimated next heat',heat.nextHeat],
+      ['Average cycle length',ownedHeatCycleAverageLabel(heat)],['Summary',dog.heatCycle],['Notes',dog.heatCycleNotes],
+    ]) + quick('Heat Note');
+  }
   else if (tab === 'Medical / Care Notes') content = `<p class="owned-care-warning owned-care-note">${escapeHtml(ownedDogCareAlertNotes(dog) || 'No current medical or care alerts.')}</p>` + quick('Medical/Behavior Note', 'Add Care Note');
   if (tab !== 'Overview') content += ownedWorkspaceHistory(dog, tab);
   return `<div class="owned-read-heading"><h2>${escapeHtml(tab)}</h2><p>Care details and records for ${escapeHtml(ownedDogDisplayName(dog))}.</p></div>${content}`;
@@ -357,6 +410,7 @@ function refreshOwnedWorkspace() {
   const read = ownedWorkspaceMode === 'view';
   modal.dataset.mode = ownedWorkspaceMode;
   const panel = document.getElementById('ownedWorkspaceReadPanel');
+  panel.classList.toggle('owned-overview-read', tab === 'Overview');
   const native = !read || ['Files','Timeline','Registration','Pedigree'].includes(tab);
   modal.querySelectorAll('.owned-profile-section').forEach(section => {
     section.hidden = !native || section.dataset.ownedProfileSection !== tab;
