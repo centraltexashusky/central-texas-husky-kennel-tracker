@@ -1208,7 +1208,7 @@ function openOwnedDog(record = {}) {
   setOwnedDogActiveTab("Overview");
   setOwnedFormLocked(false);
   $("#deleteOwnedDogButton").hidden = !record.id || currentRole() !== "admin";
-  setupOwnedWorkspace(normalized);
+  setupOwnedWorkspace();
 }
 
 function setOwnedCareEntryVisibility(visible = false) {
@@ -1389,7 +1389,9 @@ function ownedDogOverviewPopupHtml(record = {}) {
     ["Last Bordetella", dog.bordetellaDate || "Not recorded"],
     ["Next Bordetella", dog.nextBordetellaDate || "Not scheduled"],
     ["Last heartworm", dog.heartwormDate || "Not recorded"],
+    ["Next heartworm", ownedDogNextHeartwormDate(dog) || "Not scheduled"],
     ["Last Leptospirosis", dog.leptospirosisDate || "Not recorded"],
+    ["Next Leptospirosis", dog.nextLeptospirosisDate || "Not scheduled"],
     ["Care status", ownedDogCareSummary(dog)],
   ].filter(([, value]) => value);
   const quickButtons = ["Treadmill", "Scooter", "Yard Run", "Bath", "Training", "Medical/Behavior Note"]

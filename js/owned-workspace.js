@@ -204,7 +204,7 @@ function ownedWorkspaceMobileCard(dog) {
   </article>`;
 }
 
-function setupOwnedWorkspace(record) {
+function setupOwnedWorkspace() {
   const modal = document.getElementById('ownedDogDetail');
   modal.classList.add('owned-workspace');
   modal.setAttribute('aria-labelledby', 'ownedDogPhotoName');
@@ -279,8 +279,6 @@ function setupOwnedWorkspace(record) {
       buttons[next].click(); buttons[next].focus();
     });
   }
-  document.getElementById('ownedWorkspaceMeta').textContent = [record.sex, record.dateOfBirth && 'Born ' + record.dateOfBirth, ownedDogIsArchived(record) && 'Archived'].filter(Boolean).join(' · ');
-  modal.querySelector('.owned-workspace-actions').hidden = !record.id;
   refreshOwnedWorkspace();
 }
 
@@ -288,6 +286,12 @@ function openOwnedWorkspace(record, tab = ({'Exercise Due':'Exercise','Training 
   openOwnedDog(record);
   ownedWorkspaceMode = 'view';
   setOwnedDogActiveTab(tab);
+}
+
+function finishOwnedWorkspaceEdit() {
+  ownedWorkspaceMode = 'view';
+  refreshOwnedWorkspace();
+  document.querySelector('#ownedDogDetail:not([hidden]) [data-owned-workspace-action="edit"]')?.focus();
 }
 
 function editOwnedWorkspace() {
@@ -304,8 +308,18 @@ function editOwnedWorkspace() {
   refreshOwnedWorkspace();
 }
 
-function ownedWorkspaceFacts(dog, fields) {
-  return '<dl class="owned-workspace-facts">' + fields.map(([label, key]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(dog[key] === 0 ? '0 (no reminder)' : dog[key] || 'Not specified')}</dd></div>`).join('') + '</dl>';
+function ownedWorkspaceFacts(dog, fields, className = '') {
+  return '<dl class="owned-workspace-facts ' + className + '">' + fields.map(([label, key]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(dog[key] === 0 ? '0 (no reminder)' : dog[key] || 'Not specified')}</dd></div>`).join('') + '</dl>';
+}
+
+function ownedWorkspaceVaccinationFacts(dog) {
+  return ownedWorkspaceFacts({ ...dog, nextHeartwormDate: ownedDogNextHeartwormDate(dog) }, [
+    ['Rabies · last','rabiesDate'],['Rabies · next','nextRabiesDate'],
+    ['DHPP · last','dhppDate'],['DHPP · next','nextDhppDate'],
+    ['Bordetella · last','bordetellaDate'],['Bordetella · next','nextBordetellaDate'],
+    ['Heartworm · last','heartwormDate'],['Heartworm · next','nextHeartwormDate'],
+    ['Leptospirosis · last','leptospirosisDate'],['Leptospirosis · next','nextLeptospirosisDate'],
+  ], 'owned-vaccination-grid');
 }
 
 function ownedWorkspaceTimeline(dog, filter) {
@@ -391,7 +405,7 @@ function ownedWorkspaceReadHtml(dog, tab) {
     ${facts([['Show name','showName'],['Sex','sex'],['Date of birth','dateOfBirth'],['Current weight (lbs)','weightLbs'],['Spayed / neutered','spayNeuterStatus']])}
     ${dog.id ? '<button type="button" class="secondary-button" data-owned-weight-history>View Weight History</button>' : ''}
     <h3>Feeding</h3><p>${escapeHtml(dog.foodAmount || 'No feeding instructions saved.')}</p>
-    <h3>Vaccinations & preventive care</h3>${facts([['Rabies · last','rabiesDate'],['Rabies · next','nextRabiesDate'],['DHPP · last','dhppDate'],['DHPP · next','nextDhppDate'],['Bordetella · last','bordetellaDate'],['Bordetella · next','nextBordetellaDate'],['Heartworm · last','heartwormDate'],['Leptospirosis · last','leptospirosisDate']])}
+    <h3>Vaccinations & preventive care</h3>${ownedWorkspaceVaccinationFacts(dog)}
     <details><summary>Identification & parentage</summary>${facts([['AKC registration','akcRegistrationNumber'],['Microchip','microchipNumber'],['Sire','sireName'],['Dam','damName']])}</details><h3>General notes</h3><p>${escapeHtml(dog.notes || 'No general notes.')}</p>`;
   } else if (tab === 'Exercise') content = facts([['Routine','exerciseRoutine'],['Frequency (days)','exerciseFrequencyDays'],['Last exercise','lastExerciseDate'],['Notes','exerciseNotes']]) + '<div class="owned-inline-actions">' + ['Treadmill','Scooter','Yard Run'].map(type => quick(type)).join('') + '</div>';
   else if (tab === 'Training') content = facts([['Routine','trainingRoutine'],['Frequency (days)','trainingFrequencyDays'],['Last training','lastTrainingDate'],['Next session','nextTrainingDate'],['Goals','trainingGoals'],['Session notes','trainingSessionNotes']]) + quick('Training', 'Add Training Entry');
@@ -442,6 +456,8 @@ function refreshOwnedWorkspace() {
   observeOwnedDogWeightChart(panel.querySelector('canvas[data-owned-weight-chart]'), activeOwnedDog());
   const dog = activeOwnedDog();
   const archived = ownedDogIsArchived(dog);
+  document.getElementById('ownedWorkspaceMeta').textContent = [dog?.sex, dog?.dateOfBirth && 'Born ' + dog.dateOfBirth, archived && 'Archived'].filter(Boolean).join(' · ');
+  modal.querySelector('.owned-workspace-actions').hidden = !dog?.id;
   const canArchive = currentRole() === 'admin' && Boolean(dog?.id);
   const archiveLabel = archived ? 'Restore Dog' : 'Archive Dog';
   const archiveButton = document.getElementById('archiveOwnedDogButton');

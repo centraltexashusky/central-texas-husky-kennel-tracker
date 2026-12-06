@@ -6218,10 +6218,6 @@ option {
   margin: 0;
 }
 
-.owned-leptospirosis-field {
-  grid-column: 1;
-}
-
 .owned-profile-section[hidden],
 .boarding-profile-section[hidden] {
   display: none !important;

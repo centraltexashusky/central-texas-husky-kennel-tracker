@@ -770,6 +770,8 @@ function normalizeOwnedDogCare(record = {}) {
   copy.nextRabiesDate = dateOnly(copy.nextRabiesDate);
   copy.nextDhppDate = dateOnly(copy.nextDhppDate);
   copy.nextBordetellaDate = dateOnly(copy.nextBordetellaDate);
+  copy.nextHeartwormDate = dateOnly(copy.nextHeartwormDate);
+  copy.nextLeptospirosisDate = dateOnly(copy.nextLeptospirosisDate);
   copy.lastExerciseDate = dateOnly(copy.lastExerciseDate) || latestLogDate(copy.exerciseLogs);
   copy.lastTrainingDate = dateOnly(copy.lastTrainingDate) || latestLogDate(copy.trainingLogs);
   copy.lastBath = dateOnly(copy.lastBath) || latestLogDate(copy.bathHistory);
@@ -9954,10 +9956,14 @@ function ownedDogHealthDueItems(record = {}, referenceDate = todayDate()) {
   return [...missingVaccinations, ...vaccineDueItems, ...(heartwormItem ? [heartwormItem] : [])];
 }
 
-function ownedDogHeartwormDueItem(record = {}, referenceDate = todayDate()) {
+function ownedDogNextHeartwormDate(record = {}) {
   const lastDate = dateOnly(record.heartwormDate);
-  if (!lastDate) return null;
-  const dueDate = addDays(lastDate, HEARTWORM_MEDICATION_INTERVAL_DAYS);
+  return dateOnly(record.nextHeartwormDate) || (lastDate ? addDays(lastDate, HEARTWORM_MEDICATION_INTERVAL_DAYS) : "");
+}
+
+function ownedDogHeartwormDueItem(record = {}, referenceDate = todayDate()) {
+  const dueDate = ownedDogNextHeartwormDate(record);
+  if (!dueDate) return null;
   const days = daysBetweenDates(referenceDate, dueDate);
   if (days === null || days > 0) return null;
   return {
@@ -9991,6 +9997,14 @@ function updateOwnedHealthDueWarnings() {
       label.classList.toggle("is-red-warning", showWarning && days < 0);
     }
   });
+  const heartwormHint = $("#ownedHeartwormDefaultDate");
+  if (heartwormHint) {
+    const calculated = ownedDogNextHeartwormDate({ heartwormDate: formEl?.elements.heartwormDate?.value });
+    heartwormHint.textContent = formEl?.elements.nextHeartwormDate?.value ? ""
+      : calculated ? "Defaults to " + formatDateOnly(calculated) + " (30 days after the last dose)."
+        : "Optional override for the 30-day reminder.";
+    heartwormHint.hidden = !heartwormHint.textContent;
+  }
 }
 
 function updateDhppWarning() {
@@ -14622,7 +14636,7 @@ function initEvents() {
   $("#ourDogForm").elements.bathIntervalDays.addEventListener("change", () => ($("#ownedNextBath").value = nextBathFromFrequency($("#ownedLastBath").value, numberFrom($("#ourDogForm").elements.bathIntervalDays?.value, careDefaults.bathIntervalDays))));
   $("#ownedLastHeat").addEventListener("change", updateOwnedDogHeatEstimateFields);
   $("#ownedDogSex").addEventListener("change", (...args) => syncOwnedDogTabAvailability(...args));
-  ["ownedNextRabiesDate", "ownedNextDhppDate", "ownedNextBordetellaDate"].forEach((id) => document.getElementById(id)?.addEventListener("change", updateOwnedHealthDueWarnings));
+  ["ownedNextRabiesDate", "ownedNextDhppDate", "ownedNextBordetellaDate", "ownedHeartwormDate", "ownedNextHeartwormDate"].forEach((id) => document.getElementById(id)?.addEventListener("change", updateOwnedHealthDueWarnings));
   $("#ownedDogSearch").addEventListener("input", () => {
     ownedDogVisibleLimit = OWNED_DOG_RENDER_PAGE_SIZE;
     renderOwnedDogs();
@@ -14886,7 +14900,8 @@ function initEvents() {
       } else {
         setOwnedDogSaveStatus("Dog saved successfully.", "success");
         finishPageActivityProgress("ourDogsPage", "Dog saved");
-        showDetailDialog("Dog Saved", \`<p>\${escapeHtml(dogName)} has been saved.</p>\`);
+        finishOwnedWorkspaceEdit();
+        showToast(dogName + " saved.");
       }
     } catch (error) {
       const reason = friendlyNetworkError(error);

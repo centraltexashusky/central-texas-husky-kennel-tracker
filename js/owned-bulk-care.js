@@ -4,7 +4,10 @@ var ownedBulkVaccineLabels = {
   rabiesDate:'Rabies', dhppDate:'DHPP', bordetellaDate:'Bordetella',
   leptospirosisDate:'Leptospirosis', heartwormDate:'Heartworm prevention',
 };
-var ownedBulkVaccineDue = {rabiesDate:'nextRabiesDate',dhppDate:'nextDhppDate',bordetellaDate:'nextBordetellaDate'};
+var ownedBulkVaccineDue = {
+  rabiesDate:'nextRabiesDate', dhppDate:'nextDhppDate', bordetellaDate:'nextBordetellaDate',
+  leptospirosisDate:'nextLeptospirosisDate', heartwormDate:'nextHeartwormDate',
+};
 
 function canRecordOwnedVaccines() {
   return ['admin','staff','helper'].includes(currentRole()) && canWriteRemoteRecordType('ownedDog');
