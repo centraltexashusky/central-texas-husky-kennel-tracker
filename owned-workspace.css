@@ -99,9 +99,11 @@
 #ownedDogDetail.owned-workspace input, #ownedDogDetail.owned-workspace select, #ownedDogDetail.owned-workspace textarea { font-size: 14px; border: 1px solid var(--owned-border); border-radius: 6px; box-shadow: none; background: var(--owned-paper); color: var(--owned-ink); padding: 10px 12px; }
 #ownedDogDetail.owned-workspace .owned-dog-submit-row { grid-column: 2; grid-row: 3; margin: 0; padding: 14px 26px; border-top: 1px solid var(--owned-border); background: var(--owned-paper); gap: 10px; }
 .owned-workspace-facts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 20px 28px; margin: 24px 0; }
-#ownedDogDetail.owned-workspace [data-owned-profile-section="Overview"] .field-grid,
-#ownedWorkspaceReadPanel.owned-overview-read .owned-workspace-facts,
+#ownedDogDetail.owned-workspace [data-owned-profile-section="Overview"] .field-grid:not(.owned-vaccination-grid),
+#ownedWorkspaceReadPanel.owned-overview-read .owned-workspace-facts:not(.owned-vaccination-grid),
 #ownedWorkspaceReadPanel.owned-overview-read .owned-focus-facts { grid-template-columns: minmax(0, 1fr); }
+#ownedDogDetail.owned-workspace [data-owned-profile-section="Overview"] .owned-vaccination-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#ownedDogDetail.owned-workspace .owned-vaccination-grid input[type="date"] { min-width: 0; width: 100%; }
 #ownedMedicalHistorySearch { width: 100%; margin: 6px 0 14px; }
 #ownedHeatCycleAverage { display: block; color: var(--owned-ink); padding-block: 6px; }
 .owned-weight-field [data-owned-weight-history] { margin-top: 8px; }
