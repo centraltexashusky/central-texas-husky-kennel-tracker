@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 const workspace=fs.readFileSync('js/owned-workspace.js','utf8');
+const weightHistory=fs.readFileSync('js/owned-weight-history.js','utf8');
 const daily=fs.readFileSync('js/daily.js','utf8');
 const shared=fs.readFileSync('js/shared.js','utf8');
 const settings=fs.readFileSync('js/settings.js','utf8');
@@ -13,10 +14,13 @@ context.formatDateOnly = value => String(value || '').slice(0,10);
 context.todayDate = () => '2026-12-05';
 context.arrayValue = value => Array.isArray(value) ? value : [];
 context.addDays = (date,days) => new Date(Date.parse(date)+days*86400000).toISOString().slice(0,10);
+context.isStaffRole = () => true;
+context.canWriteRemoteRecordType = () => true;
 vm.runInContext(shared.match(/function ownedDogIsArchived\([\s\S]*?\n\}/)[0],context);
 vm.runInContext(shared.match(/function ownedDogHeatCycleEstimate\([\s\S]*?\n\}/)[0],context);
 vm.runInContext(shared.match(/function ownedHeatCycleAverageLabel\([\s\S]*?\n\}/)[0],context);
 vm.runInContext(workspace,context);
+vm.runInContext(weightHistory,context);
 const dog={id:'qa',callName:'<script>bad</script>',foodAmount:'1 cup',sex:'Female',medicalCareNotes:'<img onerror="bad">',nextBath:'2026-10-01'};
 const html=context.ownedWorkspaceMobileCard(dog);
 assert(!html.includes('<script>'));assert(html.includes('&lt;script&gt;'));
@@ -42,6 +46,16 @@ const medical = context.ownedWorkspaceReadHtml({...dog,logs:[
 ]},'Medical / Care Notes');
 assert(medical.includes('Search medical history') && medical.includes('1 matching entry'));
 assert(medical.includes('old-medical') && !medical.includes('exercise-entry') && !medical.includes('new-0'));
+const weighedDog = {...dog,weightLbs:45.25,legacyWeightLbs:'43.9',weightHistory:[
+  {id:'latest',measuredOn:'2026-12-05',recordedAt:'2026-12-05T20:00:00Z',weightLbs:45.25},
+  {id:'backdated',measuredOn:'2026-10-05',recordedAt:'2026-12-05T21:00:00Z',weightLbs:42.25},
+  {id:'earlier-same-day',measuredOn:'2026-12-05',recordedAt:'2026-12-05T18:00:00Z',weightLbs:44.25},
+]};
+assert.equal(context.ownedDogWeighIns(weighedDog).map(entry=>entry.id).join(','),'latest,earlier-same-day,backdated');
+const weights=context.ownedWorkspaceReadHtml(weighedDog,'Weight History');
+assert(weights.includes('45.25 lbs') && weights.includes('43.9 lbs · date unknown'));
+assert(weights.includes('Weight in pounds from 2026-10-05 to 2026-12-05') && weights.includes('+3 lbs since 2026-10-05'));
+assert(!context.ownedWorkspaceReadHtml({...weighedDog,ownedArchive:{archivedAt:'2026-12-05'}},'Weight History').includes('Log Weigh-In'));
 assert(!/\b(fetch|sendPayload|upsertRecord|writeRecords)\(/.test(workspace),'No alternate persistence path');
 for(const token of ['if (mobileRoster) renderOwnedDogMobileCards(visibleRecords)','else if (!mobileRoster)','ownedDogMatchesCareFilter(record) && (!query || matches(record, query))','setupOwnedWorkspace(normalized)','ownedWorkspaceTimeline(record || {}, filter)']) assert(daily.includes(token),token);
 assert(workspace.includes('setFormValues(document.getElementById(\'ourDogForm\'), dog)'),'Editing starts from current saved care data');

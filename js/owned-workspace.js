@@ -12,6 +12,7 @@ function ownedWorkspaceIcon(name) {
     Baths: '<path d="M3 12h18v3a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5zM6 12V5a2 2 0 0 1 4 0M6 20v2M18 20v2"/>',
     'Heat Cycle': '<path d="M20 7a9 9 0 1 0 1 9M20 2v5h-5M12 7v5l3 2"/>',
     'Medical / Care Notes': '<path d="M4 4h16v16H4zM12 8v8M8 12h8"/>',
+    'Weight History': '<path d="M4 19h16M5 16l5-5 4 2 5-7"/><circle cx="19" cy="6" r="1"/>',
     Files: '<path d="M5 3h9l5 5v13H5zM14 3v6h5M8 13h8M8 17h6"/>',
     Registration: '<path d="M5 3h9l5 5v13H5zM14 3v6h5M8 13h8M8 17h6"/>',
     Timeline: '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 3"/>'
@@ -210,6 +211,7 @@ function setupOwnedWorkspace(record) {
   ownedWorkspaceMode = 'edit';
   ownedWorkspaceHistoryLimit = 30;
   ownedWorkspaceMedicalQuery = '';
+  ownedDogWeightVisibleCount = 20;
   if (!document.getElementById('ownedWorkspaceReadPanel')) {
     const panel = document.createElement('section');
     panel.id = 'ownedWorkspaceReadPanel';
@@ -229,10 +231,11 @@ function setupOwnedWorkspace(record) {
       button.innerHTML = ownedWorkspaceIcon(name) + '<span>' + escapeHtml(name) + '</span>';
       button.setAttribute('role', 'tab');
       button.id = 'owned-workspace-tab-' + index;
-      if ([0, 4, 6].includes(index)) {
+      const group = { Overview: 'DAILY CARE', 'Heat Cycle': 'HEALTH', Pedigree: 'RECORDS' }[name];
+      if (group) {
         const heading = document.createElement('span');
         heading.className = 'owned-nav-group';
-        heading.textContent = {0:'DAILY CARE',4:'HEALTH',6:'RECORDS'}[index];
+        heading.textContent = group;
         button.before(heading);
       }
     });
@@ -378,6 +381,7 @@ function refreshOwnedMedicalHistory() {
 }
 
 function ownedWorkspaceReadHtml(dog, tab) {
+  if (tab === 'Weight History') return ownedDogWeightHistoryHtml(dog);
   const facts = (fields) => ownedWorkspaceFacts(dog, fields);
   const archived = ownedDogIsArchived(dog);
   const quick = (type, label = 'Log ' + type) => archived ? '' : `<button type="button" data-owned-workspace-action="quick" data-care-type="${escapeHtml(type)}">${escapeHtml(label)}</button>`;
@@ -385,6 +389,7 @@ function ownedWorkspaceReadHtml(dog, tab) {
   if (tab === 'Overview') {
     content = `${archived ? "" : ownedDogCareTagsHtml(dog)}${ownedDogCareAlertNotes(dog) ? `<p class="owned-care-warning owned-care-note">${escapeHtml(ownedDogCareAlertNotes(dog))}</p>` : ''}
     ${facts([['Show name','showName'],['Sex','sex'],['Date of birth','dateOfBirth'],['Current weight (lbs)','weightLbs'],['Spayed / neutered','spayNeuterStatus']])}
+    ${dog.id ? '<button type="button" class="secondary-button" data-owned-weight-history>View Weight History</button>' : ''}
     <h3>Feeding</h3><p>${escapeHtml(dog.foodAmount || 'No feeding instructions saved.')}</p>
     <h3>Vaccinations & preventive care</h3>${facts([['Rabies · last','rabiesDate'],['Rabies · next','nextRabiesDate'],['DHPP · last','dhppDate'],['DHPP · next','nextDhppDate'],['Bordetella · last','bordetellaDate'],['Bordetella · next','nextBordetellaDate'],['Heartworm · last','heartwormDate'],['Leptospirosis · last','leptospirosisDate']])}
     <details><summary>Identification & parentage</summary>${facts([['AKC registration','akcRegistrationNumber'],['Microchip','microchipNumber'],['Sire','sireName'],['Dam','damName']])}</details><h3>General notes</h3><p>${escapeHtml(dog.notes || 'No general notes.')}</p>`;
@@ -411,7 +416,7 @@ function refreshOwnedWorkspace() {
   modal.dataset.mode = ownedWorkspaceMode;
   const panel = document.getElementById('ownedWorkspaceReadPanel');
   panel.classList.toggle('owned-overview-read', tab === 'Overview');
-  const native = !read || ['Files','Timeline','Registration','Pedigree'].includes(tab);
+  const native = tab !== 'Weight History' && (!read || ['Files','Timeline','Registration','Pedigree'].includes(tab));
   modal.querySelectorAll('.owned-profile-section').forEach(section => {
     section.hidden = !native || section.dataset.ownedProfileSection !== tab;
     section.setAttribute('role', 'tabpanel');
@@ -434,6 +439,7 @@ function refreshOwnedWorkspace() {
     panel.innerHTML = ownedWorkspaceReadHtml(activeOwnedDog() || {}, tab);
     hydrateProfilePhotoElements(panel);
   } else panel.innerHTML = '';
+  observeOwnedDogWeightChart(panel.querySelector('canvas[data-owned-weight-chart]'), activeOwnedDog());
   const dog = activeOwnedDog();
   const archived = ownedDogIsArchived(dog);
   const canArchive = currentRole() === 'admin' && Boolean(dog?.id);
@@ -449,7 +455,7 @@ function refreshOwnedWorkspace() {
   if (dog && tab === 'Pedigree') window.loadAppPageModule('pedigreePage').then(() => window.renderOwnedPedigreePreview()).catch(error => { const panel = document.getElementById('ownedPedigreePreview'); if (panel) panel.textContent = error.message; });
   if (dog && tab === 'Files') renderOwnedDogFiles(dog);
   if (dog && tab === 'Timeline') renderOwnedActivity(dog);
-  modal.querySelector('.owned-dog-submit-row').hidden = read || ['Registration','Pedigree'].includes(tab);
+  modal.querySelector('.owned-dog-submit-row').hidden = read || ['Registration','Pedigree','Weight History'].includes(tab);
 }
 
 function openOwnedWorkspaceCare(dog) {

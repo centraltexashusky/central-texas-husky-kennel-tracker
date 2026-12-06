@@ -1169,6 +1169,11 @@ function syncOwnedDogTabAvailability(record = activeOwnedDog() || {}) {
   syncDogPhotoSexClass($("#ownedDogPhotoPicker"), { ...record, sex });
   const heatButton = $('#ownedDogProfileTabs [data-owned-profile-tab="Heat Cycle"]');
   if (heatButton) heatButton.disabled = !female;
+  const weightButton = $('#ownedDogProfileTabs [data-owned-profile-tab="Weight History"]');
+  if (weightButton) weightButton.disabled = !record.id;
+  const weightLink = $("#ourDogForm [data-owned-weight-history]");
+  if (weightLink) weightLink.hidden = !record.id;
+  if ($("#ownedWeightNewDogHelp")) $("#ownedWeightNewDogHelp").hidden = Boolean(record.id);
   if ($("#ownedMaleHeatNote")) $("#ownedMaleHeatNote").hidden = female;
   if (!female && heatButton?.classList.contains("is-active")) setOwnedDogActiveTab("Overview");
   updateOwnedDogConditionalFields();
