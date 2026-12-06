@@ -12,13 +12,13 @@ function canRecordOwnedVaccines() {
 
 async function freshOwnedBulkVaccineDogs() {
   if (!canRecordOwnedVaccines()) throw Error('Your account cannot update Our Dogs care records.');
-  if (localTestMode) return readRecords('ownedDog').filter(dog => !dog.removed);
+  if (localTestMode) return activeOwnedDogRecords();
   if (!supabaseClient) throw Error('Connect and sign in before recording vaccinations.');
   const rows = await withRemoteRequestTimeout(fetchRemoteRecordRowsForType('ownedDog'), 'Load current dog records');
   const dogs = rows.filter(row => row.type === 'ownedDog' && row.payload && !row.payload.removed)
     .map(row => ({...row.payload,id:row.id,type:'ownedDog',updatedAt:row.updated_at || row.payload.updatedAt}));
   mergeRecords('ownedDog', dogs);
-  return dogs;
+  return dogs.filter(dog => !ownedDogIsArchived(dog));
 }
 
 function ownedBulkVaccineChecks(selected, dogName = '') {
@@ -137,7 +137,7 @@ function recordLocalOwnedVaccines(assignments, date, dueDates, note) {
   const definitions = new Map(ownedDogMedicalHistoryFields.map(rule => [rule.field,rule]));
   for (const [id, fields] of assignments) {
     const dog = records.get(id);
-    if (!dog || dog.removed) throw Error('A selected dog is no longer available.');
+    if (!dog || dog.removed || ownedDogIsArchived(dog)) throw Error('A selected dog is no longer available.');
     const history = arrayValue(dog.careNotesHistory);
     const updated = {...dog};
     const entries = [];

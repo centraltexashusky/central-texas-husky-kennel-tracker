@@ -36,6 +36,7 @@ function ownedWorkspaceCareFilter() {
 
 function ownedWorkspaceColumns(general) {
   const titles = {Vaccine:'Vaccination review', 'Heat Watch':'Heat watch', 'Training Due':'Training plan & recent session', 'Exercise Due':'Exercise plan & recent activity', 'Bath Due':'Bath routine & last bath', 'Special Care':'Current special care'};
+  if (ownedWorkspaceCareFilter() === "Archived") return [{key:"callName",label:"Dog"}, {key:"archivedAt",label:"Archived on"}];
   const title = titles[ownedWorkspaceCareFilter()];
   return title ? [{key:'callName',label:'Dog'}, {key:'careFocus',label:title}] : general;
 }
@@ -113,6 +114,7 @@ function renderOwnedWorkspaceCareIntro() {
   const filter = ownedWorkspaceCareFilter();
   const text = {
     All:'General care at a glance. Show five more dogs when you need them.',
+    Archived:'Open a profile to review its history or restore it to active care.',
     Vaccine:'Review missing dates, overdue vaccines, and vaccines due within 30 days. Dates come from saved records; confirm the schedule with your veterinarian.',
     'Heat Watch':'Recorded heat status, days since start, and estimated upcoming cycles. Estimates are not confirmation; missing dates are included for review.',
     'Training Due':'Use the saved routine, goals, and last completed session to plan the next training session.',
@@ -126,7 +128,7 @@ function renderOwnedWorkspaceCareIntro() {
     document.getElementById('ownedDogCareFilters').after(panel);
   }
   panel.textContent = text || ''; panel.hidden = !text;
-  const focused = ['Vaccine','Heat Watch','Training Due','Exercise Due','Bath Due','Special Care'].includes(filter);
+  const focused = ['Vaccine','Heat Watch','Training Due','Exercise Due','Bath Due','Special Care','Archived'].includes(filter);
   document.getElementById('ownedDogTable')?.classList.toggle('owned-focus-table',focused);
   const columns = document.getElementById('ownedColumnsButton');
   if (columns) columns.hidden = focused;
@@ -175,6 +177,7 @@ function ownedWorkspaceIdentity(dog, sexFallback = '') {
 
 function ownedWorkspaceCell(column, dog) {
   if (column.key === 'careFocus') return ownedWorkspaceCareFocus(dog);
+  if (column.key === 'archivedAt') return escapeHtml(formatDateOnly(dog.ownedArchive?.archivedAt));
   if (column.key === 'callName') return ownedWorkspaceIdentity(dog, 'Sex not set');
   if (column.key === 'careStatus') return ownedDogCareTagsHtml(dog);
   if (column.key === 'nextCare') return escapeHtml(ownedWorkspaceNextCare(dog));
@@ -182,6 +185,13 @@ function ownedWorkspaceCell(column, dog) {
 }
 
 function ownedWorkspaceMobileCard(dog) {
+  if (ownedDogIsArchived(dog)) {
+    return `<article class="owned-modern-card" data-id="${escapeHtml(dog.id)}">
+      ${ownedWorkspaceIdentity(dog)}
+      <p>Archived ${escapeHtml(formatDateOnly(dog.ownedArchive.archivedAt))}</p>
+      <div class="owned-card-actions"><button type="button" class="secondary-button" data-action="view-owned" data-id="${escapeHtml(dog.id)}">View</button></div>
+    </article>`;
+  }
   const focus = ownedWorkspaceCareFocus(dog);
   return `<article class="owned-modern-card" data-id="${escapeHtml(dog.id)}">
     ${ownedWorkspaceIdentity(dog)}
@@ -205,7 +215,7 @@ function setupOwnedWorkspace(record) {
     document.getElementById('ourDogForm').append(panel);
     const actions = document.createElement('div');
     actions.className = 'owned-workspace-actions';
-    actions.innerHTML = '<button type="button" class="secondary-button" data-owned-workspace-action="edit">Edit Profile</button><button type="button" data-owned-workspace-action="care">Log Care</button>';
+    actions.innerHTML = '<button type="button" class="secondary-button" data-owned-workspace-action="edit">Edit Profile</button><button type="button" class="secondary-button" data-owned-workspace-action="archive" hidden>Archive Dog</button><button type="button" data-owned-workspace-action="care">Log Care</button>';
     modal.querySelector('.dog-profile-editor').append(actions);
     const meta = document.createElement('p');
     meta.id = 'ownedWorkspaceMeta';
@@ -237,7 +247,8 @@ function setupOwnedWorkspace(record) {
         window.loadAppPageModule('pedigreePage').then(() => window.openPedigreeForOwned(id)).catch(error => showToast(error.message));
       } else if (action === 'edit') {
         editOwnedWorkspace();
-      } else if (action === 'care') openOwnedWorkspaceCare(activeOwnedDog());
+      } else if (action === 'archive') openOwnedDogArchiveConfirm(activeOwnedDog());
+      else if (action === 'care') openOwnedWorkspaceCare(activeOwnedDog());
       else if (action === 'more-history') {
         ownedWorkspaceHistoryLimit += 30;
         refreshOwnedWorkspace();
@@ -253,7 +264,7 @@ function setupOwnedWorkspace(record) {
       buttons[next].click(); buttons[next].focus();
     });
   }
-  document.getElementById('ownedWorkspaceMeta').textContent = [record.sex, record.dateOfBirth && 'Born ' + record.dateOfBirth].filter(Boolean).join(' · ');
+  document.getElementById('ownedWorkspaceMeta').textContent = [record.sex, record.dateOfBirth && 'Born ' + record.dateOfBirth, ownedDogIsArchived(record) && 'Archived'].filter(Boolean).join(' · ');
   modal.querySelector('.owned-workspace-actions').hidden = !record.id;
   refreshOwnedWorkspace();
 }
@@ -321,10 +332,11 @@ function ownedWorkspaceHistory(dog, tab) {
 
 function ownedWorkspaceReadHtml(dog, tab) {
   const facts = (fields) => ownedWorkspaceFacts(dog, fields);
-  const quick = (type, label = 'Log ' + type) => `<button type="button" data-owned-workspace-action="quick" data-care-type="${escapeHtml(type)}">${escapeHtml(label)}</button>`;
+  const archived = ownedDogIsArchived(dog);
+  const quick = (type, label = 'Log ' + type) => archived ? '' : `<button type="button" data-owned-workspace-action="quick" data-care-type="${escapeHtml(type)}">${escapeHtml(label)}</button>`;
   let content = '';
   if (tab === 'Overview') {
-    content = `${ownedDogCareTagsHtml(dog)}${ownedDogCareAlertNotes(dog) ? `<p class="owned-care-warning owned-care-note">${escapeHtml(ownedDogCareAlertNotes(dog))}</p>` : ''}
+    content = `${archived ? "" : ownedDogCareTagsHtml(dog)}${ownedDogCareAlertNotes(dog) ? `<p class="owned-care-warning owned-care-note">${escapeHtml(ownedDogCareAlertNotes(dog))}</p>` : ''}
     ${facts([['Show name','showName'],['Sex','sex'],['Date of birth','dateOfBirth'],['Spayed / neutered','spayNeuterStatus']])}
     <h3>Feeding</h3><p>${escapeHtml(dog.foodAmount || 'No feeding instructions saved.')}</p>
     <h3>Vaccinations & preventive care</h3>${facts([['Rabies · last','rabiesDate'],['Rabies · next','nextRabiesDate'],['DHPP · last','dhppDate'],['DHPP · next','nextDhppDate'],['Bordetella · last','bordetellaDate'],['Bordetella · next','nextBordetellaDate'],['Heartworm · last','heartwormDate'],['Leptospirosis · last','leptospirosisDate']])}
@@ -369,6 +381,16 @@ function refreshOwnedWorkspace() {
     hydrateProfilePhotoElements(panel);
   } else panel.innerHTML = '';
   const dog = activeOwnedDog();
+  const archived = ownedDogIsArchived(dog);
+  const canArchive = currentRole() === 'admin' && Boolean(dog?.id);
+  const archiveLabel = archived ? 'Restore Dog' : 'Archive Dog';
+  const archiveButton = document.getElementById('archiveOwnedDogButton');
+  archiveButton.hidden = !canArchive;
+  archiveButton.textContent = archiveLabel;
+  const headerArchive = modal.querySelector('[data-owned-workspace-action="archive"]');
+  headerArchive.textContent = archiveLabel;
+  headerArchive.hidden = !canArchive || !read;
+  modal.querySelector('[data-owned-workspace-action="care"]').hidden = archived;
   if (tab === 'Registration' && window.dogRegistrationProfileHtml) document.getElementById('ownedRegistrationProfile').innerHTML = window.dogRegistrationProfileHtml('ownedDog', dog);
   if (dog && tab === 'Pedigree') window.loadAppPageModule('pedigreePage').then(() => window.renderOwnedPedigreePreview()).catch(error => { const panel = document.getElementById('ownedPedigreePreview'); if (panel) panel.textContent = error.message; });
   if (dog && tab === 'Files') renderOwnedDogFiles(dog);
@@ -377,7 +399,7 @@ function refreshOwnedWorkspace() {
 }
 
 function openOwnedWorkspaceCare(dog) {
-  if (!dog?.id) return;
+  if (!dog?.id || ownedDogIsArchived(dog)) return;
   const types = ['Treadmill','Scooter','Yard Run','Training','Bath','Medical/Behavior Note', ...(dog.sex === 'Female' ? ['Heat Note'] : [])];
   showDetailDialog('Log Care · ' + ownedDogDisplayName(dog), `<p>Choose the care completed. Your existing routines and records stay in one place.</p><div class="owned-care-picker">${types.map(type => `<button type="button" class="secondary-button" data-owned-care-choice="${escapeHtml(type)}" data-id="${escapeHtml(dog.id)}">${escapeHtml(type)}</button>`).join('')}</div>`);
 }

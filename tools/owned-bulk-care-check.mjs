@@ -13,6 +13,7 @@ const context = vm.createContext({
   document:{addEventListener(){}},
   currentUser:{name:'Test Staff'}, uid:()=>'entry-'+(++sequence),
   readRecords:()=>dogs, dateOnly:value=>value || '', arrayValue:value=>value || [],
+  ownedDogIsArchived:dog=>Boolean(dog.ownedArchive?.archivedAt),
   ownedDogMedicalHistoryFields:[
     {field:'rabiesDate',type:'Rabies Vaccination'},{field:'dhppDate',type:'DHPP Vaccination'},
     {field:'heartwormDate',type:'Heartworm Medication'},
@@ -42,6 +43,8 @@ const retry = context.recordLocalOwnedVaccines(assignments,'2026-11-25',{},'');
 assert.equal(retry.recorded,0);
 assert.equal(retry.alreadyRecorded,3);
 assert.throws(()=>context.recordLocalOwnedVaccines([['boarding',['rabiesDate']]],'2026-11-25',{},''),/no longer available/);
+dogs[0] = {...dogs[0],ownedArchive:{archivedAt:'2026-12-01T12:00:00Z'}};
+assert.throws(()=>context.recordLocalOwnedVaccines([['a',['rabiesDate']]],'2026-11-25',{},''),/no longer available/);
 assert.equal(context.ownedBulkVaccineDate('2026-02-30'),false);
 assert.equal(context.ownedBulkVaccineDate('2026-11-25'),true);
 assert.match(source,/db\.rpc\('record_owned_vaccinations_bulk'/);
