@@ -38,6 +38,9 @@ assert(vaccines.includes('owned-vaccination-grid'));
 assert.match(vaccines, /Heartworm · next<\/dt><dd>2027-01-04/);
 assert.match(vaccines, /Leptospirosis · next<\/dt><dd>2027-10-06/);
 assert.equal(context.ownedDogNextHeartwormDate({heartwormDate:'2026-12-05',nextHeartwormDate:'2027-01-05'}),'2027-01-05');
+assert.equal(context.ownedLeptospirosisBoosterDate('2026-12-06'),'2027-12-06');
+assert.equal(context.ownedLeptospirosisBoosterDate('2024-02-29'),'2025-02-28');
+assert.equal(context.ownedLeptospirosisBoosterDate(''),'');
 const archivedDog = {...dog,ownedArchive:{archivedAt:'2026-12-05T15:00:00Z'},logs:[{id:'saved-training',group:'Training'}]};
 const archivedCard = context.ownedWorkspaceMobileCard(archivedDog);
 assert.match(archivedCard,/Archived 2026-12-05/);
@@ -67,7 +70,7 @@ assert(weights.includes('Weight in pounds from 2026-10-05 to 2026-12-05') && wei
 assert(!context.ownedWorkspaceReadHtml({...weighedDog,ownedArchive:{archivedAt:'2026-12-05'}},'Weight History').includes('Log Weigh-In'));
 assert(!/\b(fetch|sendPayload|upsertRecord|writeRecords)\(/.test(workspace),'No alternate persistence path');
 for(const token of ['if (mobileRoster) renderOwnedDogMobileCards(visibleRecords)','else if (!mobileRoster)','ownedDogMatchesCareFilter(record) && (!query || matches(record, query))','setupOwnedWorkspace()','ownedWorkspaceTimeline(record || {}, filter)']) assert(daily.includes(token),token);
-assert(workspace.includes('setFormValues(document.getElementById(\'ourDogForm\'), dog)'),'Editing starts from current saved care data');
+assert.match(workspace, /const dog = normalizeOwnedDogCare\(activeOwnedDog\(\) \|\| \{\}\);\s+const form = document.getElementById\('ourDogForm'\);\s+setFormValues\(form, dog\);/, 'Editing starts from current saved care data');
 assert(workspace.includes("button.tabIndex = selected ? 0 : -1"));
 assert(workspace.includes("['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End']"));
 assert(settings.includes('saved[type] ? savedKeys : ["callName", "careStatus", "specialCare", "nextCare", "foodAmount"]'));

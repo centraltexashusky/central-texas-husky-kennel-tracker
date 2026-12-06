@@ -204,8 +204,23 @@ function ownedWorkspaceMobileCard(dog) {
   </article>`;
 }
 
+function ownedLeptospirosisBoosterDate(lastDate) {
+  if (!lastDate) return '';
+  const [year, month, day] = lastDate.split('-');
+  const nextYear = String(Number(year) + 1).padStart(4, '0');
+  const nextDay = month === '02' && day === '29' ? '28' : day;
+  return [nextYear, month, nextDay].join('-');
+}
+
+function resetOwnedLeptospirosisDateSuggestion(form) {
+  const { leptospirosisDate, nextLeptospirosisDate } = form.elements;
+  nextLeptospirosisDate.dataset.suggestedDate = ownedLeptospirosisBoosterDate(leptospirosisDate.value);
+}
+
 function setupOwnedWorkspace() {
   const modal = document.getElementById('ownedDogDetail');
+  const form = document.getElementById('ourDogForm');
+  resetOwnedLeptospirosisDateSuggestion(form);
   modal.classList.add('owned-workspace');
   modal.setAttribute('aria-labelledby', 'ownedDogPhotoName');
   ownedWorkspaceMode = 'edit';
@@ -216,7 +231,18 @@ function setupOwnedWorkspace() {
     const panel = document.createElement('section');
     panel.id = 'ownedWorkspaceReadPanel';
     panel.hidden = true;
-    document.getElementById('ourDogForm').append(panel);
+    form.append(panel);
+    const { leptospirosisDate, nextLeptospirosisDate } = form.elements;
+    leptospirosisDate.addEventListener('change', () => {
+      const suggestedDate = ownedLeptospirosisBoosterDate(leptospirosisDate.value);
+      if (!nextLeptospirosisDate.value || nextLeptospirosisDate.value === nextLeptospirosisDate.dataset.suggestedDate) {
+        nextLeptospirosisDate.value = suggestedDate;
+        nextLeptospirosisDate.dataset.suggestedDate = suggestedDate;
+      }
+    });
+    nextLeptospirosisDate.addEventListener('change', () => {
+      delete nextLeptospirosisDate.dataset.suggestedDate;
+    });
     const actions = document.createElement('div');
     actions.className = 'owned-workspace-actions';
     actions.innerHTML = '<button type="button" class="secondary-button" data-owned-workspace-action="edit">Edit Profile</button><button type="button" class="secondary-button" data-owned-workspace-action="archive" hidden>Archive Dog</button><button type="button" data-owned-workspace-action="care">Log Care</button>';
@@ -299,8 +325,10 @@ function editOwnedWorkspace() {
   // not the form snapshot taken before that care was saved.
   if (ownedWorkspaceMode === 'view') {
     const dog = normalizeOwnedDogCare(activeOwnedDog() || {});
-    setFormValues(document.getElementById('ourDogForm'), dog);
-    document.getElementById('ourDogForm').elements.medicalCareNotes.value = ownedDogCareAlertNotes(dog);
+    const form = document.getElementById('ourDogForm');
+    setFormValues(form, dog);
+    resetOwnedLeptospirosisDateSuggestion(form);
+    form.elements.medicalCareNotes.value = ownedDogCareAlertNotes(dog);
     updateOwnedDogConditionalFields();
     syncOwnedDogTabAvailability(dog);
   }
