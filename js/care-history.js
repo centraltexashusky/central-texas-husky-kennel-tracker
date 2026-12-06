@@ -202,7 +202,7 @@ function deleteLocalOwnedCareHistory(session) {
     exerciseLogs:['lastExerciseDate','lastExerciseUpdatedFromDailyTaskId'],
     trainingLogs:['lastTrainingDate','lastTrainingUpdatedFromDailyTaskId'],
     bathHistory:['lastBath','bathUpdatedFromDailyTaskId','nextBath'],
-    heatHistory:['lastHeat','heatUpdatedFromDailyTaskId','nextHeat'],
+    heatHistory:['lastHeat','heatUpdatedFromDailyTaskId'],
   }[session.field];
   if (fields && entry.date && entry.date === updated[fields[0]]) {
     const [last, sourceField, next] = fields;
@@ -211,10 +211,12 @@ function deleteLocalOwnedCareHistory(session) {
     updated[last] = latestDate;
     updated[sourceField] = latest?.sourceDailyTaskId || '';
     if (session.field === 'bathHistory') updated.bathUpdatedFromDailyTaskDate = updated[sourceField] ? latestDate : '';
-    if (next && latestDate !== entry.date) {
-      updated[next] = next === 'nextBath' ? nextBathFromFrequency(latestDate, dog.bathIntervalDays)
-        : latestDate ? addDays(latestDate, numberFrom(dog.heatCycleLengthDays, careDefaults.heatCycleLengthDays)) : '';
-    }
+    if (next && latestDate !== entry.date) updated[next] = nextBathFromFrequency(latestDate, dog.bathIntervalDays);
+  }
+  if (session.field === 'heatHistory') {
+    const heat = ownedDogHeatCycleEstimate(updated);
+    updated.heatCycleLengthDays = heat.cycleLengthDays;
+    updated.nextHeat = heat.nextHeat;
   }
   const sourceId = entry.sourceDailyTaskId;
   const logId = entry.sourceCareLogId;

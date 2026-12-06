@@ -39,6 +39,7 @@ function ownedDogHeatStatus(record, date = todayDate()) {
   if (expectedSoon) return { state: "expected-soon", label: \`Expected in \${daysToNext} day\${daysToNext === 1 ? "" : "s"}\`, inHeat, expectedSoon, overdue };
   if (overdue) return { state: "overdue", label: "Heat overdue", inHeat, expectedSoon, overdue };
   if (!dog.lastHeat && !dog.nextHeat) return { state: "unknown", label: "Heat dates missing", inHeat, expectedSoon, overdue };
+  if (!dog.nextHeat) return { state: "unknown", label: "Needs two recorded heat starts", inHeat, expectedSoon, overdue };
   return { state: "clear", label: "No heat alert", inHeat, expectedSoon, overdue };
 }
 
@@ -734,7 +735,9 @@ async function syncOwnedDogCareFromDailyReport(record) {
       if (dog.sex !== "Female") return;
       dog.heatHistory.unshift(generatedCareEntry(record, { ...log, date }, "Heat Note"));
       setIfNewer(dog, "lastHeat", date, "heatUpdatedFromDailyTaskId", record.id);
-      dog.nextHeat = dog.lastHeat ? addDays(dog.lastHeat, dog.heatCycleLengthDays || careDefaults.heatCycleLengthDays) : "";
+      const heat = ownedDogHeatCycleEstimate(dog);
+      dog.nextHeat = heat.nextHeat;
+      dog.heatCycleLengthDays = heat.cycleLengthDays;
       return;
     }
     if (careType === "Medical/Behavior Note") {
@@ -1212,13 +1215,22 @@ function setOwnedCareEntryVisibility(visible = false) {
 function updateOwnedDogConditionalFields() {
   const sex = $("#ownedDogSex").value;
   const female = sex === "Female";
-  [$("#ownedLastHeat"), $("#ownedNextHeat"), $("#ourDogForm").elements.heatCycle, $("#ourDogForm").elements.heatCycleLengthDays, $("#ourDogForm").elements.heatCycleStatus, $("#ourDogForm").elements.heatCycleNotes].forEach((field) => {
+  [$("#ownedLastHeat"), $("#ownedNextHeat"), $("#ourDogForm").elements.heatCycle, $("#ourDogForm").elements.heatCycleStatus, $("#ourDogForm").elements.heatCycleNotes].forEach((field) => {
     if (!field) return;
     field.disabled = !female;
     if (!female) field.value = "";
   });
   [$("#ownedLastHeatLabel"), $("#ownedNextHeatLabel")].forEach((label) => label.classList.toggle("is-disabled-field", !female));
+  updateOwnedDogHeatEstimateFields();
   updateDhppWarning();
+}
+
+function updateOwnedDogHeatEstimateFields() {
+  const dog = activeOwnedDog() || {};
+  const sex = $("#ownedDogSex").value;
+  const heat = ownedDogHeatCycleEstimate({ ...dog, sex, lastHeat: $("#ownedLastHeat").value });
+  $("#ownedHeatCycleAverage").textContent = sex === "Female" ? ownedHeatCycleAverageLabel(heat) : "";
+  $("#ownedNextHeat").value = heat.nextHeat;
 }
 
 function ownedDogActivityLogs(record = {}) {
