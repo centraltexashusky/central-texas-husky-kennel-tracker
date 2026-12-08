@@ -1266,6 +1266,48 @@ function dogShowProgressHistoryHtml(progress = {}) {
   }).join("");
 }
 
+function dogShowRecordedCostForDog(dogKey, events = dogShowEvents()) {
+  let directExpenses = 0;
+  let sharedExpenses = 0;
+  let hasExpenses = false;
+  events.forEach((event) => {
+    const entries = dogShowEntries(event);
+    const summary = dogShowFinanceEventSummary(event);
+    summary.dogGroups.forEach((group) => {
+      if (!group.entry || dogShowDogIdentity(group.entry) !== dogKey) return;
+      const { expenseCount, expenseTotal } = dogShowFinanceTotals(group.transactions);
+      directExpenses += expenseTotal;
+      hasExpenses ||= expenseCount > 0;
+    });
+    if (!summary.showWideTotals.expenseCount) return;
+    const sharedIds = dogShowFinanceSharedEntryIds(event, entries);
+    const shares = entries.filter((entry) => sharedIds.has(entry.id) && dogShowDogIdentity(entry) === dogKey).length;
+    if (!shares) return;
+    sharedExpenses += (summary.showWideTotals.expenseTotal / sharedIds.size) * shares;
+    hasExpenses = true;
+  });
+  return { directExpenses, sharedExpenses, hasExpenses };
+}
+
+function dogShowProgressCostHtml(progress) {
+  const { directExpenses, sharedExpenses, hasExpenses } = dogShowRecordedCostForDog(progress.key);
+  const total = directExpenses + sharedExpenses;
+  const points = progress.totalPoints;
+  const average = hasExpenses && points > 0 ? dogShowExpenseCurrency(total / points) : "Not available";
+  const explanation = !hasExpenses ? "No show expenses recorded for this dog."
+    : !points ? "Cost per point appears after the first point is earned."
+      : progress.priorPoints > 0 ? "Includes prior points; only expenses recorded in Cuddle Stay are counted."
+        : "Direct expenses plus this dog’s share of show-wide expenses. Rewards are not deducted.";
+  return `<section class="dog-show-progress-section" aria-label="Show costs">
+    <header><div><h3>Show Costs</h3><p>${explanation}</p></div></header>
+    <div class="dog-show-progress-breakdown">
+      <div><span>Recorded show costs</span><strong>${hasExpenses ? dogShowExpenseCurrency(total) : "Not recorded"}</strong><small>${hasExpenses ? `${dogShowExpenseCurrency(directExpenses)} direct · ${dogShowExpenseCurrency(sharedExpenses)} shared` : "Add expenses in Show Finances"}</small></div>
+      <div><span>Points earned</span><strong>${points}</strong><small>Prior and logged points</small></div>
+      <div><span>Average cost per point</span><strong>${average}</strong><small>Recorded costs ÷ points earned</small></div>
+    </div>
+  </section>`;
+}
+
 function dogShowProgressDogsHtml() {
   const dogs = dogShowProgressDogs().map(dogShowDogProgress);
   if (!dogShowProgressDogKey || !dogs.some((dog) => dog.key === dogShowProgressDogKey)) dogShowProgressDogKey = dogs[0]?.key || "";
@@ -1274,6 +1316,7 @@ function dogShowProgressDogsHtml() {
   return `<label class="show-mobile-selector">Show dog<select data-show-progress-dog>${dogs.map(dog => `<option value="${escapeHtml(dog.key)}"${dog.key === selected.key ? " selected" : ""}>${escapeHtml(dogShowEntryName(dog.entry))}</option>`).join("")}</select></label><div class="dog-show-progress-dogs-layout"><aside class="dog-show-progress-dog-selector" aria-label="Show dogs"><label class="dog-show-progress-search"><span class="sr-only">Search dogs</span><input type="search" data-progress-filter="dog" placeholder="Search dogs" autocomplete="off"></label>${dogs.map((dog) => `<button type="button" data-action="select-progress-dog" data-progress-filter-item="dog" data-search-value="${escapeHtml(dogShowSearchKey(dogShowEntryName(dog.entry)))}" data-dog-key="${escapeHtml(dog.key)}" class="${dog.key === selected.key ? "is-active" : ""}">${dogShowPhotoHtml(dog.entry, "dog-show-progress-photo")}<span><strong>${escapeHtml(dogShowEntryName(dog.entry))}</strong><small>${dog.totalPoints} points · ${dog.totalMajors} majors</small></span></button>`).join("")}<p class="dog-show-progress-filter-empty" data-progress-filter-empty="dog" hidden>No matching dogs.</p></aside>
     <div class="dog-show-progress-dog-detail"><section class="dog-show-progress-dog-hero">${dogShowPhotoHtml(selected.entry, "dog-show-progress-hero-photo")}<div><span>Career Progress</span><h3>${escapeHtml(dogShowNameWithBreed(selected.entry))}</h3><p>${selected.totalPoints} of ${selected.targetPoints} points · ${selected.totalMajors} of ${selected.targetMajors} majors</p>${dogShowProgressBarHtml(selected)}</div><button type="button" class="secondary-button" data-action="edit-career-baseline" data-dog-key="${escapeHtml(selected.key)}">Edit Prior Points</button></section>
       <section class="dog-show-progress-breakdown"><div><span>Prior points</span><strong>${selected.priorPoints}</strong><small>${selected.priorMajors} prior majors</small></div><div><span>Logged here</span><strong>${selected.loggedPoints}</strong><small>${selected.loggedMajors} logged majors</small></div><div><span>Current total</span><strong>${selected.totalPoints}</strong><small>${Math.max(0, selected.targetPoints - selected.totalPoints)} points needed</small></div></section>
+      ${dogShowProgressCostHtml(selected)}
       <section class="dog-show-progress-section"><header><div><h3>Show History</h3><p>Each result is tied to one ring appearance.</p></div></header><div class="dog-show-progress-history">${dogShowProgressHistoryHtml(selected)}</div></section>
     </div></div>`;
 }
@@ -2089,6 +2132,14 @@ function dogShowCustomerIdentity(entry = {}) {
   return { key, name: name || email || "Customer", email };
 }
 
+function dogShowFinanceSharedEntryIds(event, entries) {
+  const splitCount = dogShowExpenseSplitCount(event, entries.length);
+  // Keep the same allocation order as the customer finance report.
+  const customerEntries = entries.filter((entry) => dogShowCustomerIdentity(entry));
+  const otherEntries = entries.filter((entry) => !dogShowCustomerIdentity(entry));
+  return new Set([...customerEntries, ...otherEntries].slice(0, splitCount).map((entry) => entry.id));
+}
+
 function dogShowFinanceCustomerLedgers() {
   const ledgers = [];
   dogShowEvents().forEach((event) => {
@@ -2096,8 +2147,7 @@ function dogShowFinanceCustomerLedgers() {
     const entries = dogShowEntries(event);
     const splitCount = dogShowExpenseSplitCount(event, entries.length);
     const customerEntries = entries.filter((entry) => dogShowCustomerIdentity(entry));
-    const otherEntries = entries.filter((entry) => !dogShowCustomerIdentity(entry));
-    const sharedEntryIds = new Set([...customerEntries, ...otherEntries].slice(0, splitCount).map((entry) => entry.id));
+    const sharedEntryIds = dogShowFinanceSharedEntryIds(event, entries);
     const perDogShare = splitCount ? summary.showWideTotals.expenseTotal / splitCount : 0;
     const transactionGroups = new Map(summary.dogGroups.map((group) => [group.entry?.id || group.key, group.transactions]));
     customerEntries.forEach((entry) => {
